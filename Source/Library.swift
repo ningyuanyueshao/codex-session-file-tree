@@ -26,6 +26,7 @@ final class Library: ObservableObject {
     @Published var preview: Entry?
     @Published var problem: String?
     @Published var review: CleanupPlan?
+    @Published var management: ThreadPlan?
     @Published private(set) var moving = false
     private(set) var remembered = [String:SessionInfo]()
     private let memoryKey = "known-sessions.v1"
@@ -63,7 +64,7 @@ final class Library: ObservableObject {
     }
 
     func refresh(manual: Bool = false, queue: Bool = false) {
-        guard !moving && review == nil else { return }
+        guard !moving && review == nil && management == nil else { return }
         if loading {
             scheduled = scheduled || queue || manual
             scheduledManual = scheduledManual || manual
@@ -353,8 +354,76 @@ final class Library: ObservableObject {
         }
         if !NSWorkspace.shared.open(e.url) { locate(e) }
     }
+    private var scopedLocations: Locations {
+        var result = loc
+        result.extraBases.formUnion(index.bases.filter { $0 != loc.base.path })
+        return result
+    }
+    var cliURL: URL? { CodexCLI.executable(custom:defaults.string(forKey:"codexCLI")) }
+    func chooseCLI() {
+        let picker = NSOpenPanel()
+        picker.title = "选择 Codex 命令行程序"
+        picker.message = "请选择你信任的 codex 可执行文件。它会在你确认操作后管理本机会话。"
+        picker.showsHiddenFiles = true
+        picker.treatsFilePackagesAsDirectories = true
+        picker.directoryURL = cliURL?.deletingLastPathComponent() ?? loc.home
+        guard picker.runModal() == .OK, let url = picker.url else { return }
+        guard CodexCLI.executable(custom:url.path) != nil else { notify("请选择名为 codex 的可执行文件"); return }
+        defaults.set(url.path,forKey:"codexCLI")
+        notify("已选择 Codex 命令行程序")
+    }
+    func resetCLI() { defaults.removeObject(forKey:"codexCLI"); notify("已恢复自动查找 Codex") }
+    func beginManagement(_ entry: Entry) {
+        guard !moving && management == nil && review == nil && entry.isRoot,
+              let s = index.sessions[entry.root], s.canOpen else { return }
+        guard !loading else { notify("正在刷新，请稍后再试"); return }
+        let location = scopedLocations
+        moving = true
+        Task {
+            defer { moving = false }
+            do {
+                management = try await Task.detached(priority:.userInitiated) {
+                    try ThreadPlan.prepare(s,loc:location)
+                }.value
+            } catch { problem = error.localizedDescription }
+        }
+    }
+    func confirmManagement(_ plan:ThreadPlan, action:ThreadAction, selected:Set<String>) {
+        guard !loading, !moving, plan == management, let executable = cliURL else { return }
+        let location = scopedLocations
+        moving = true
+        Task {
+            var failure: String?
+            var message = ""
+            do {
+                let (changed,cleanup) = try await Task.detached(priority:.userInitiated) {
+                    try plan.apply(action,selected:selected,loc:location,send:{ check in
+                        try CodexCLI.run(action,plan:plan,loc:location,executable:executable,beforeWrite:check)
+                    })
+                }.value
+                if !changed.linkOnly {
+                    remembered[plan.id] = changed
+                    if let data = try? JSONEncoder().encode(remembered) { defaults.set(data,forKey:memoryKey) }
+                }
+                switch action {
+                case .archive: message = "会话已归档，文件已保留"
+                case .unarchive: message = "已恢复会话"
+                case .delete:
+                    message = selected.isEmpty ? "会话已删除，文件已保留" : "会话已删除，\(cleanup.moved.count) 个目录已移到废纸篓"
+                    if let error = cleanup.error {
+                        failure = "会话已永久删除。已移动 \(cleanup.moved.count) 个目录，其他文件请重新核对。\n"+error
+                    }
+                }
+            } catch { failure = error.localizedDescription+"\n未执行文件清理。" }
+            management = nil
+            moving = false
+            refresh(queue:true)
+            if let failure { problem = failure }
+            else { notify(message) }
+        }
+    }
     func beginCleanup(_ entry:Entry) {
-        guard review == nil && !moving, entry.isRoot, index.sessions[entry.root]?.deleted == true,
+        guard review == nil && management == nil && !moving, entry.isRoot, index.sessions[entry.root]?.deleted == true,
               let plan = index.cleanup[entry.root] else { return }
         review = plan
     }
@@ -367,9 +436,7 @@ final class Library: ObservableObject {
             return
         }
         moving = true
-        var scoped = loc
-        scoped.extraBases.formUnion(index.bases.filter { $0 != loc.base.path })
-        let location = scoped
+        let location = scopedLocations
         Task {
             let result = await Task.detached(priority:.userInitiated) {
                 Cleanup.execute(plan,selected:selected,loc:location)

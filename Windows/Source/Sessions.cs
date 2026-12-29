@@ -8,11 +8,14 @@ namespace SessionTree
 {
     sealed class Catalog
     {
-        public bool Available, Reliable;
+        public bool Available, Valid;
+        bool hasRows;
+        public bool Reliable { get { return Valid && hasRows; } }
+        public bool ContainsId(string id) { return ids.Contains(id); }
         public readonly Dictionary<string, Session> Live = new Dictionary<string, Session>(Paths.Compare);
         readonly Dictionary<string, Session> evidence = new Dictionary<string, Session>(Paths.Compare);
         readonly HashSet<string> ids = new HashSet<string>(Paths.Compare);
-        readonly HashSet<string> occupied = new HashSet<string>(Paths.Compare);
+        readonly Dictionary<string, HashSet<string>> occupied = new Dictionary<string, HashSet<string>>(Paths.Compare);
         readonly HashSet<string> projects = new HashSet<string>(Paths.Compare);
         readonly HashSet<string> uncertain = new HashSet<string>(Paths.Compare);
 
@@ -27,7 +30,7 @@ namespace SessionTree
                 // Do not fall back to stale state if the newest database is locked or invalid.
                 using (var db = new Database(Paths.Databases(loc.Codex, "state").First()))
                     result.Query(db, loc, hints);
-                result.Reliable &= hints.Reliable;
+                result.Valid &= hints.Reliable;
                 result.Available = true;
             }
             catch (Exception) { return new Catalog(); }
@@ -39,6 +42,7 @@ namespace SessionTree
                     foreach (string file in Directory.GetFileSystemEntries(Path.Combine(loc.Codex, "archived_sessions")))
                     {
                         string name = Path.GetFileNameWithoutExtension(file);
+                        if (name.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase)) name = Path.GetFileNameWithoutExtension(name);
                         if (name.Length >= 36 && Paths.IsId(name.Substring(name.Length - 36)))
                             result.ids.Add(name.Substring(name.Length - 36));
                     }
@@ -46,7 +50,7 @@ namespace SessionTree
                     result.ApplyTitles(Path.Combine(loc.Codex, "session_index.jsonl"));
                 result.AddHints(loc, hints);
             }
-            catch (Exception) { result.Reliable = false; }
+            catch (Exception) { result.Valid = false; }
             return result;
         }
 
@@ -65,7 +69,7 @@ namespace SessionTree
                 var record = json.Deserialize<Dictionary<string, object>>(line);
                 object raw;
                 var id = record.TryGetValue("id", out raw) ? raw as string : null;
-                if (!Paths.IsId(id)) { Reliable = false; continue; }
+                if (!Paths.IsId(id)) { Valid = false; continue; }
                 ids.Add(id);
                 var label = record.TryGetValue("thread_name", out raw) ? raw as string : null;
                 if (String.IsNullOrWhiteSpace(label)) continue;
@@ -102,7 +106,8 @@ namespace SessionTree
                 ids.Add(id);
                 if (row[6] == "0") continue;
                 var path = Paths.Normalize(row[0]);
-                if (path != null) occupied.Add(path);
+                var cwd = path;
+                if (path != null) Record(occupied, path, id);
                 if (!Paths.IsId(id) || row[9] != "0" ||
                     (row[4] != "user" && row[4] != "automation" && row[4] != "")) continue;
 
@@ -127,20 +132,21 @@ namespace SessionTree
                 if (birth > 253402300799L) birth /= 1000;
                 Live.Add(path, new Session {
                     Root = path, Id = id, Name = label.Length > 0 ? label : workspace ? Path.GetFileName(path) : id,
-                    Updated = timestamp, Automation = row[4] == "automation", Source = loc.Codex,
+                    Updated = timestamp, Automation = row[4] == "automation", Source = loc.Codex, WorkingDirectory = cwd,
                     CreatedDay = !workspace && birth > 0 && birth <= 253402300799L
                         ? DateTimeOffset.FromUnixTimeSeconds(birth).LocalDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : null,
                     State = row[5] == "0" ? "active" : "archived",
                     Identity = workspace ? FolderIdentity.Read(path) ?? "" : null
                 });
             }
-            Reliable = cols.Contains("archived") && ids.Any(Paths.IsId);
+            Valid = cols.Contains("archived");
+            hasRows = ids.Any(Paths.IsId);
             if (db.Read("SELECT 1 FROM sqlite_master WHERE name='project_roots'").Any())
                 foreach (var row in db.Read("SELECT path FROM project_roots"))
                 {
                     string path = Paths.Normalize(row[0]);
                     if (path != null) projects.Add(path);
-                    else if (row[0].Length > 0 && !row[0].StartsWith("/")) Reliable = false;
+                    else if (row[0].Length > 0 && !row[0].StartsWith("/")) Valid = false;
                 }
         }
 
@@ -163,18 +169,19 @@ namespace SessionTree
                     uncertain.Add(path);
                     continue;
                 }
-                if (ids.Contains(id)) occupied.Add(path);
+                if (ids.Contains(id)) Record(occupied, path, id);
                 else evidence[path] = new Session { Root = path, Id = id, Name = Path.GetFileName(path), Source = loc.Codex };
             }
         }
 
-        public bool Protected(string path)
+        public bool Protected(string path, string excludeId = null)
         {
-            return projects.Any(p => Paths.Overlap(p, path)) || occupied.Any(p => Paths.Within(p, path));
+            return uncertain.Contains(path) || projects.Any(p => Paths.Overlap(p, path)) ||
+                occupied.Any(pair => Paths.Within(pair.Key, path) && pair.Value.Any(id => !Paths.Compare.Equals(id, excludeId)));
         }
         public bool Deleted(Locations loc, Session s)
         {
-            if (!Available || !Reliable || s.State == "archived" || !loc.Workspace(s.Root) || !Paths.IsId(s.Id) || !Paths.Compare.Equals(loc.Codex, s.Source)
+            if (!Available || !Valid || (!hasRows && !s.DeletionConfirmed) || s.State == "archived" || !loc.Workspace(s.Root) || !Paths.IsId(s.Id) || !Paths.Compare.Equals(loc.Codex, s.Source)
                 || ids.Contains(s.Id) || uncertain.Contains(s.Root) || Protected(s.Root) || Live.ContainsKey(s.Root)) return false;
             Session hint;
             if (evidence.TryGetValue(s.Root, out hint) && !Paths.Compare.Equals(hint.Id, s.Id)) return false;

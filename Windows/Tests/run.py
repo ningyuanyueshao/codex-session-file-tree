@@ -117,6 +117,29 @@ def run(sandbox):
     check('hints')
 
 
+def management(sandbox):
+    os.chdir(sandbox)
+    home = sandbox / 'Build' / 'fixture'
+    directory = home / '.codex'
+    directory.mkdir(parents=True)
+    root = home / 'Documents' / 'Codex' / '2026-12-28' / 'chat-0'
+    root.mkdir(parents=True)
+    tid = 'aaaa0000-1111-4444-8888-000000000000'
+    generated = directory / 'generated_images' / tid
+    generated.mkdir(parents=True)
+    (generated / 'mock.png').write_bytes(b'picture')
+    (root / 'keep.txt').write_text('keep')
+    for name in ['state_5.sqlite', 'archive.mock', 'unarchive.mock', 'delete.mock']:
+        db = sqlite3.connect(directory / name)
+        db.execute('create table threads(id,cwd,title,updated_at,archived)')
+        if name != 'delete.mock':
+            db.execute('insert into threads values (?,?,?,?,?)',
+                       (tid, str(root), '管理测试', 1790012345, int(name == 'archive.mock')))
+        db.commit()
+        db.close()
+    subprocess.run([str(exe), str(home), 'manage', str(screens)], check=True)
+
+
 def sample(sandbox):
     """Small deterministic, fictional library for the README screenshot."""
     os.chdir(sandbox)
@@ -159,7 +182,7 @@ def sample(sandbox):
 
 if __name__ == '__main__':
     os.environ['PYTHONUTF8'] = '1'
-    for scenario in (run, sample):
+    for scenario in (run, sample, management):
         with tempfile.TemporaryDirectory(dir=build, prefix='t') as tmp:
             try:
                 scenario(Path(tmp).resolve())

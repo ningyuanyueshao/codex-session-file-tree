@@ -107,6 +107,11 @@ namespace SessionTree
                 Checks.Check(Item.Root, "navigate to parent");
             });
             first.Session.Name = original;
+            bool confirmed = false;
+            var manage = ThreadPanel(first, new ThreadPlan(first.Session, index.Locations), true,
+                () => { }, (choice, selected) => { confirmed = true; });
+            Checks.Capture(manage, dest, "manage", 605, 565);
+            Checks.Check(!confirmed && Directory.Exists(first.Path), "management needs confirmation");
             prefs.SkipAutomation = true;
             Go("automation");
             Checks.Check(result.Count == 1 && result.Counts["tree"] == 12 && result.Counts["automation"] == 1, "automation sidebar");

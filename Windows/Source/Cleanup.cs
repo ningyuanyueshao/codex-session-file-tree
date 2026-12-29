@@ -55,12 +55,20 @@ namespace SessionTree
     {
         public static List<Target> Prepare(Locations loc, Catalog meta, Session session)
         {
+            if (!session.Deleted || !meta.Deleted(loc, session)) return new List<Target>();
+            return Candidates(loc, meta, session);
+        }
+
+        // Preview only. Execute always rechecks deletion and folder identities.
+        public static List<Target> Candidates(Locations loc, Catalog meta, Session session)
+        {
             var result = new List<Target>();
-            if (!session.Deleted || !meta.Deleted(loc, session)) return result;
+            string owner = session.CanOpen ? session.Id : null;
+            if (session.LinkOnly || meta.Protected(session.Root, owner)) return result;
             foreach (var pair in loc.Managed(session))
             {
                 string path = pair.Key;
-                if (meta.Protected(path) || Paths.Within(Assembly.GetExecutingAssembly().Location, path)
+                if (meta.Protected(path, owner) || Paths.Within(Assembly.GetExecutingAssembly().Location, path)
                     || Paths.Within(loc.Codex, path) || Paths.Within(loc.Home, path)) continue;
                 string fingerprint = FolderIdentity.Read(path);
                 if (fingerprint == null) continue;

@@ -152,6 +152,10 @@ struct ActionMenu: View {
             Divider()
             if s.canOpen { Button("回到 Codex 会话") { model.openSession(entry) } }
             Button("复制会话标题") { model.copy(s.name,message:"已复制会话标题") }
+            if entry.isRoot && s.canOpen {
+                Divider()
+                Button(s.state == .archived ? "恢复或删除会话…" : "归档或删除会话…") { model.beginManagement(entry) }
+            }
             if entry.isRoot && model.index.cleanup[entry.root] != nil {
                 Divider()
                 Button("清理会话文件…",role:.destructive) { model.beginCleanup(entry) }

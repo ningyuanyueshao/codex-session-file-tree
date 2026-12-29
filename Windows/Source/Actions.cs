@@ -203,7 +203,20 @@ namespace SessionTree
             menu.Items.Add(new Separator());
             AddItem(menu, "添加或更换补充目录…", ChooseBase).ToolTip = loc.Base;
             if (prefs.SelectedRoot != null) AddItem(menu, "恢复自动识别目录", () => ChangeBase(null));
+            menu.Items.Add(new Separator());
+            AddItem(menu, "选择 Codex 命令行程序…", ChooseCLI).ToolTip = CodexCLI.Executable(prefs.CodexExecutable);
+            if (prefs.CodexExecutable != null)
+                AddItem(menu, "恢复自动查找 Codex", () => { prefs.CodexExecutable = null; Save(); Notify("已恢复自动查找 Codex"); });
             Pop(menu, anchor, false);
+        }
+        void ChooseCLI()
+        {
+            var picker = new OpenFileDialog { Title = "选择你信任的 Codex 可执行文件", Filter = "Codex|codex.exe", CheckFileExists = true };
+            if (picker.ShowDialog(window) != true) return;
+            if (CodexCLI.Executable(picker.FileName) == null) { Notify("请选择本机的 codex.exe"); return; }
+            prefs.CodexExecutable = picker.FileName;
+            Save();
+            Notify("已选择 Codex 命令行程序");
         }
         void Actions(Entry e, FrameworkElement anchor, bool mouse)
         {
@@ -225,6 +238,7 @@ namespace SessionTree
             menu.Items.Add(new Separator());
             if (e.Session.CanOpen) AddItem(menu, "回到 Codex 会话", () => OpenSession(e.Session));
             AddItem(menu, "复制会话标题", () => Copy(e.Session.Name, "已复制会话标题"));
+            if (e.Root && e.Session.CanOpen) AddItem(menu, ManageTitle(e.Session), () => Manage(e));
             if (e.Root && index.Plans.ContainsKey(e.Id))
             {
                 menu.Items.Add(new Separator());

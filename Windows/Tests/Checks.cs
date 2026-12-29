@@ -16,6 +16,7 @@ namespace SessionTree
         [STAThread]
         static int Main(string[] args)
         {
+            if (args.Length > 0 && args[0] == "app-server") return MockCodex();
             try { Test(args[0], args[1], args[2]); Console.WriteLine("PASS " + args[1]); return 0; }
             catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
         }
@@ -89,6 +90,7 @@ namespace SessionTree
             var file = Path.Combine(home, "preferences.json");
             var prefs = Preferences.Load(file);
             var index = new Scanner(loc, prefs).Scan(new History());
+            if (phase == "manage") { CheckManagement(loc, index); return; }
             if (phase.StartsWith("multi-")) { CheckRoots(index, prefs, home, phase, file); return; }
             if (phase == "remember") { Check(prefs.Remember(index.Meta), "initial history"); prefs.Save(file); return; }
             if (phase == "sample") { Interface(loc, prefs, index, screens, phase); return; }

@@ -21,6 +21,7 @@ namespace SessionTree
         public bool Partial;
         public DateTime Measured;
         public readonly List<LargeFile> Largest = new List<LargeFile>(5);
+        public readonly Dictionary<string, long> FolderBytes = new Dictionary<string, long>(Paths.Compare);
 
         [StructLayout(LayoutKind.Sequential)]
         struct StandardInfo
@@ -59,12 +60,18 @@ namespace SessionTree
         {
             var result = new DiskUsage();
             var links = new HashSet<FileId>();
-            if (loc.Workspace(session.Root)) result.Visit(session.Root, links, 0);
-            foreach (var pair in loc.Attachments(session)) result.Visit(pair.Key, links, 0);
+            if (loc.Workspace(session.Root)) result.MeasureRoot(session.Root, links);
+            foreach (var pair in loc.Attachments(session)) result.MeasureRoot(pair.Key, links);
             result.Measured = DateTime.UtcNow;
             return result;
         }
 
+        void MeasureRoot(string path, HashSet<FileId> links)
+        {
+            long before = Allocated;
+            Visit(path, links, 0);
+            FolderBytes[path] = Allocated - before;
+        }
         void Visit(string path, HashSet<FileId> links, int depth)
         {
             try

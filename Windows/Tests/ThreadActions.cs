@@ -1,0 +1,88 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+
+namespace SessionTree
+{
+    static partial class Checks
+    {
+        const string FixtureId = "aaaa0000-1111-4444-8888-000000000000";
+
+        // The test executable impersonates a local stdio server, using only
+        // pre-generated snapshots under the temporary test home.
+        static int MockCodex()
+        {
+            string home = Directory.GetCurrentDirectory();
+            string db = Path.Combine(home, ".codex");
+            if (!Paths.Within(home, AppDomain.CurrentDomain.BaseDirectory) ||
+                !home.EndsWith(@"\Build\fixture") || db != Environment.GetEnvironmentVariable("CODEX_HOME") ||
+                !File.Exists(Path.Combine(db, "archive.mock"))) return 2;
+            var json = Preferences.Json();
+            Console.OutputEncoding = new UTF8Encoding(false);
+            string line;
+            while ((line = Console.ReadLine()) != null)
+            {
+                var request = json.Deserialize<Dictionary<string, object>>(line);
+                string method = (string)request["method"];
+                if (method == "initialized") continue;
+                object result;
+                if (method == "initialize") result = new { codexHome = db };
+                else
+                {
+                    var args = (Dictionary<string, object>)request["params"];
+                    Check((string)args["threadId"] == FixtureId, "expected id");
+                    if (method == "thread/read")
+                    {
+                        Check(!(bool)args["includeTurns"], "no messages");
+                        result = new { thread = new { id = FixtureId, ephemeral = false,
+                            cwd = Path.Combine(home, @"Documents\Codex\2026-12-28\chat-0"),
+                            status = new { type = File.Exists(Path.Combine(db, "busy")) ? "active" : "notLoaded" } } };
+                    }
+                    else
+                    {
+                        Check(new[] {"thread/archive", "thread/unarchive", "thread/delete"}.Contains(method), "allowed request");
+                        File.Copy(Path.Combine(db, method.Substring(7) + ".mock"), Path.Combine(db, "state_5.sqlite"), true);
+                        result = new Dictionary<string, object>();
+                    }
+                }
+                Console.WriteLine(json.Serialize(new { id = request["id"], result = result }));
+            }
+            return 0;
+        }
+
+        static void CheckManagement(Locations loc, Index index)
+        {
+            var session = index.Roots.Single().Session;
+            var exe = Assembly.GetExecutingAssembly().Location;
+            var plan = new ThreadPlan(session, loc);
+            Check(plan.Folders.Count == 2, "two reviewed roots");
+            bool blocked = false;
+            try { plan.Apply(loc, ThreadAction.Archive, plan.Folders, check => { throw new Exception("unexpected mutation"); }); }
+            catch (IOException) { blocked = true; }
+            Check(blocked, "cannot combine archive and cleanup");
+            var busy = Path.Combine(loc.Codex, "busy");
+            File.WriteAllText(busy, "active");
+            blocked = false;
+            try { plan.Apply(loc, ThreadAction.Delete, plan.Folders, check => CodexCLI.Run(ThreadAction.Delete, plan, loc, exe, check)); }
+            catch (IOException) { blocked = true; }
+            Check(blocked && Catalog.Read(loc).Live.Count == 1, "busy thread");
+            File.Delete(busy);
+            foreach (var action in new[] { ThreadAction.Archive, ThreadAction.Unarchive, ThreadAction.Archive, ThreadAction.Delete })
+            {
+                plan = new ThreadPlan(session, loc);
+                var chosen = plan.Folders.Where(t => action == ThreadAction.Delete && t.Area == "image").ToList();
+                session = plan.Apply(loc, action, chosen, check => CodexCLI.Run(action, plan, loc, exe, check));
+                Check(session.State == (action == ThreadAction.Archive ? "archived" :
+                    action == ThreadAction.Delete ? "deleted" : "active"), "confirmed index");
+                if (action != ThreadAction.Delete) continue;
+                Check(session.DeletionConfirmed && chosen.Count == 1, "last thread explicitly deleted");
+                Cleanup.Execute(loc, session, chosen, path => Directory.Move(path, Path.Combine(loc.Home, "fake-trash")));
+                Check(File.Exists(Path.Combine(loc.Home, @"fake-trash\mock.png")) &&
+                    File.Exists(Path.Combine(session.Root, "keep.txt")), "only selected image directory moved");
+            }
+        }
+    }
+}

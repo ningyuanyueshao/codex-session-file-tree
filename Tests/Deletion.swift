@@ -42,16 +42,72 @@ func verifyDeletion(loc:Locations, index:Index) -> Index {
         Cleanup.execute(plan,selected:selected,loc:loc) { _ in fatalError("A blocked request reached filesystem code") }
     }
     precondition(index.sessions[orphan]?.state == .unknown && index.cleanup.isEmpty)
+    // Never start a real Codex process in this suite. The test double changes
+    // only the temporary fixture after the second identity check.
+    let plan0 = try! ThreadPlan.prepare(info,loc:loc)
+    precondition(plan0.folders.contains { $0.path == root })
+    func noMove(_ url:URL) { fatalError("Unexpected move") }
+    func blocked(_ action:ThreadAction,_ selected:Set<String>) {
+        do {
+            _ = try plan0.apply(action,selected:selected,loc:loc,send:{ _ in fatalError("Unexpected RPC") },move:noMove)
+            fatalError("Invalid operation accepted")
+        } catch { }
+    }
+    blocked(.unarchive,[])
+    blocked(.archive,[root])
+    blocked(.delete,[loc.home.path])
+    sql("UPDATE threads SET name='changed' WHERE id='\(id)'")
+    blocked(.delete,[root])
+    sql("UPDATE threads SET name='整理访谈记录与自动化脚本' WHERE id='\(id)'")
+    do {
+        _ = try plan0.apply(.delete,selected:[root],loc:loc,send:{ check in
+            try check()
+            throw ThreadProblem("simulated lost connection")
+        },move:noMove)
+        fatalError("Transport failure accepted")
+    } catch { }
+    do {
+        _ = try plan0.apply(.delete,selected:[root],loc:loc,send:{ check in try check() },move:noMove)
+        fatalError("Stale index accepted")
+    } catch { }
+    let (archivedInfo,_) = try! plan0.apply(.archive,selected:[],loc:loc,send:{ check in
+        try check()
+        sql("UPDATE threads SET archived=1 WHERE id='\(id)'")
+    },move:noMove)
+    precondition(archivedInfo.state == .archived)
+    let restore = try! ThreadPlan.prepare(archivedInfo,loc:loc)
+    let (restored,_) = try! restore.apply(.unarchive,selected:[],loc:loc,send:{ check in
+        try check()
+        sql("UPDATE threads SET archived=0 WHERE id='\(id)'")
+    },move:noMove)
+    precondition(restored == info)
+    sql("CREATE TEMP TABLE original_action AS SELECT * FROM threads WHERE id='\(id)'")
+    let (deletedInfo,kept) = try! plan0.apply(.delete,selected:[],loc:loc,send:{ check in
+        try check()
+        sql("DELETE FROM threads WHERE id='\(id)'")
+    },move:noMove)
+    precondition(deletedInfo.deletionConfirmed == true && kept.moved.isEmpty && fm.fileExists(atPath:root))
+    sql("INSERT INTO threads SELECT * FROM original_action")
+    print("PASS thread identity, archive/restore, keep files, transport and stale index protection")
     sql("UPDATE threads SET archived=1 WHERE id='\(id)'")
     let archived = scan()
     precondition(archived.sessions[root]?.state == .archived && archived.cleanup.isEmpty)
     sql("UPDATE threads SET archived=0 WHERE id='\(id)'")
     sql("CREATE TEMP TABLE hold AS SELECT * FROM threads WHERE id='\(id)'")
-    sql("DELETE FROM threads WHERE id='\(id)'")
     for folder in [pictures,visual] {
         try! fm.createDirectory(at:folder,withIntermediateDirectories:true)
         try! Data("fixture".utf8).write(to:folder.appendingPathComponent("mock.png"))
     }
+    let finalPlan = try! ThreadPlan.prepare(info,loc:loc)
+    let (gone,selective) = try! finalPlan.apply(.delete,selected:[pictures.path],loc:loc,send:{ check in
+        try check()
+        sql("DELETE FROM threads WHERE id='\(id)'")
+    },move:{ url in
+        precondition(url.path == pictures.path)
+        try fm.moveItem(at:url,to:scratch.appendingPathComponent("chosen"))
+    })
+    precondition(gone.deleted && selective.moved == [pictures.path] && fm.fileExists(atPath:root))
+    try! fm.moveItem(at:scratch.appendingPathComponent("chosen"), to:pictures)
     let deleted = scan()
     precondition(deleted.sessions[root]?.deleted == true && deleted.sessions[root]?.name == info.name)
     precondition(deleted.sessions[orphan]?.deleted == false && deleted.cleanup.count == 1)
@@ -98,6 +154,10 @@ func verifyDeletion(loc:Locations, index:Index) -> Index {
     try! Data().write(to:archiveURL)
     precondition(stub(plan,all).error != nil && scan().cleanup.isEmpty)
     try! fm.moveItem(at:archiveURL,to:scratch.appendingPathComponent("archived"))
+    let compressed = archiveURL.appendingPathExtension("zst")
+    try! Data().write(to:compressed)
+    precondition(stub(plan,all).error != nil && scan().cleanup.isEmpty)
+    try! fm.moveItem(at:compressed,to:scratch.appendingPathComponent("compressed"))
     let displaced = scratch.appendingPathComponent("displaced")
     try! fm.moveItem(at:rootURL,to:displaced)
     try! fm.createSymbolicLink(at:rootURL,withDestinationURL:loc.home.appendingPathComponent("Desktop"))

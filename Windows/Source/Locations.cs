@@ -146,7 +146,8 @@ namespace SessionTree
     sealed class Session
     {
         public string Root, Id, Name, Identity, Source, CreatedDay;
-        public bool Automation;
+        public bool Automation, DeletionConfirmed;
+        [ScriptIgnore] public string WorkingDirectory { get; set; }
         public string State = "active";
         public long Updated;
         [ScriptIgnore] public bool LinkOnly { get { return Root == "codex://threads/" + Id; } }
@@ -159,7 +160,7 @@ namespace SessionTree
 
     sealed class Preferences
     {
-        public string SelectedRoot;
+        public string SelectedRoot, CodexExecutable;
         public bool ShowEmpty, SkipAutomation, Hidden, NoExternal, HideDetails;
         public List<string> Stars = new List<string>(), Links = new List<string>(), Ignored = new List<string>();
         public List<Session> Known = new List<Session>();
@@ -188,7 +189,8 @@ namespace SessionTree
                 var key = s.Source + Paths.Separator + s.Root;
                 Session old;
                 if (records.TryGetValue(key, out old) && old.Id == s.Id && old.Name == s.Name &&
-                    old.Identity == s.Identity && old.Updated == s.Updated && old.Automation == s.Automation && old.State == s.State)
+                    old.Identity == s.Identity && old.Updated == s.Updated && old.Automation == s.Automation && old.State == s.State &&
+                    old.DeletionConfirmed == s.DeletionConfirmed)
                     continue;
                 records[key] = s;
                 changed = true;

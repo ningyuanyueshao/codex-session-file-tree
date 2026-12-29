@@ -84,6 +84,16 @@ func test() {
         try! data.write(to:dest.appendingPathComponent(label+".png"))
     }
     capture("home")
+    model.beginManagement(index.entries[session]!)
+    pump(0.65)
+    let manage = window.attachedSheet!.contentView!
+    let preview = manage.bitmapImageRepForCachingDisplay(in:manage.bounds)!
+    manage.cacheDisplay(in:manage.bounds,to:preview)
+    try! preview.representation(using:.png,properties:[:])!.write(to:dest.appendingPathComponent("manage.png"))
+    precondition(model.management?.session.threadID == index.sessions[session]?.threadID)
+    model.management = nil
+    pump(0.45)
+    precondition(window.attachedSheet == nil && FileManager.default.fileExists(atPath:session))
     precondition(model.usage[session]?.logical == DiskUsage.measure(StorageSource(index.sessions[session]!, locations)).logical)
     model.changeAuto()
     model.go(.automation)

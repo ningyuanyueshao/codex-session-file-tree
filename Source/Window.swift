@@ -34,6 +34,7 @@ struct MainWindow: View {
         .onChange(of:focused) { _, new in model.wantSearch = new }
         .sheet(item:$model.preview) { e in PreviewSheet(model:model,entry:e) }
         .sheet(item:$model.review) { plan in CleanupReview(model:model,plan:plan) }
+        .sheet(item:$model.management) { plan in ThreadReview(model:model,plan:plan) }
         .alert("无法完成操作",isPresented:Binding(get:{ model.problem != nil },set:{ if !$0 { model.problem = nil } })) {
             Button("好",role:.cancel) { model.problem = nil }
         } message: { Text(model.problem ?? "") }
@@ -72,6 +73,10 @@ struct MainWindow: View {
     }
     var settings: some View {
         Menu {
+            Section("会话管理") {
+                Button("选择 Codex 命令行程序…") { model.chooseCLI() }
+                Button("恢复自动查找 Codex") { model.resetCLI() }
+            }
             Section("浏览") {
                 Toggle("显示空文件夹和未匹配的空目录",isOn:Binding(get:{model.filter.showEmpty},set:{_ in model.changeEmpty()}))
                 Toggle("其他分类也显示定时任务",isOn:Binding(get:{model.filter.showAutomation},set:{_ in model.changeAuto()}))
@@ -144,7 +149,7 @@ final class WindowController: NSObject,NSApplicationDelegate,NSWindowDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool { true }
     func windowDidResize(_ notification:Notification) { window?.contentView?.needsDisplay = true }
     func key(_ event:NSEvent) -> NSEvent? {
-        if NSApp.keyWindow != window || model.preview != nil || model.review != nil { return event }
+        if NSApp.keyWindow != window || model.preview != nil || model.review != nil || model.management != nil { return event }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if flags.contains(.command) || flags.contains(.control) || flags.contains(.option) { return event }
         if let view = window.firstResponder as? NSTextView,view.isEditable { return event }
@@ -166,7 +171,7 @@ final class WindowController: NSObject,NSApplicationDelegate,NSWindowDelegate {
         return nil
     }
     @objc private func action(_ item:NSMenuItem) {
-        if model.preview != nil || model.review != nil { return }
+        if model.preview != nil || model.review != nil || model.management != nil { return }
         switch item.tag {
         case 1: model.wantSearch = true
         case 2: model.refresh(manual:true,queue:true)

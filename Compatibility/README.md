@@ -16,6 +16,7 @@
 | 磁盘占用、最大文件、后台刷新 | Storage.swift、Library.swift、Tree.swift、Inspector.swift | Storage.cs、Window.cs、Row.cs、Inspector.cs |
 | 工具记录与关联 | Writes.swift、Library.swift | History.cs、Writes.cs、Actions.cs |
 | 目录校验、清理与确认 | Cleanup.swift、CleanupReview.swift | Cleanup.cs、CleanupReview.cs、RecycleBin.cs |
+| 归档、恢复、永久删除与可选清理 | ThreadActions.swift、CleanupReview.swift | ThreadActions.cs、ThreadReview.cs |
 | 窗口、侧栏、树和详情 | Window.swift、Sidebar.swift、Tree.swift、Inspector.swift、Style.swift | Window.cs、Navigation.cs、Row.cs、Inspector.cs、Icons.cs 和 Windows/Main.xaml |
 | 预览、定位和打开 | Preview.swift、Library.swift | Preview.cs、Actions.cs |
 

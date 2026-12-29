@@ -102,6 +102,12 @@ namespace SessionTree
             heading.Children.Add(labels);
             Add(heading);
             if (s.Deleted) DeletedNotice(e);
+            if (e.Root && s.CanOpen)
+            {
+                var manage = Btn(Text(ManageTitle(s), 12.5, "Accent", true), () => Manage(e), "管理 Codex 会话");
+                manage.HorizontalAlignment = HorizontalAlignment.Left;
+                Add(manage, 10);
+            }
             if (!e.Missing)
             {
                 var locate = Btn(WithIcon("tree", "White", "在资源管理器中显示"), () => Locate(e), "选中原件（Ctrl+Enter）", "Primary");

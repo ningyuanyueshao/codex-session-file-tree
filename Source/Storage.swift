@@ -25,6 +25,7 @@ struct LargeFile: Equatable, Sendable {
 struct DiskUsage: Sendable {
     let source: StorageSource
     var allocated: Int64 = 0
+    var folderBytes = [String:Int64]()
     var logical: Int64 = 0
     var files = 0
     var largest = [LargeFile]()
@@ -97,7 +98,11 @@ struct DiskUsage: Sendable {
                 }
             }
         }
-        for folder in source.folders { visit(folder, depth:0) }
+        for folder in source.folders {
+            let before = usage.allocated
+            visit(folder, depth:0)
+            usage.folderBytes[folder] = usage.allocated - before
+        }
         usage.measured = Date()
         return usage
     }

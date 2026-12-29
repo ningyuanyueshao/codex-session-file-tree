@@ -31,11 +31,21 @@ struct CleanupPlan: Identifiable, Sendable, Equatable {
     static func prepare(_ session:SessionInfo,loc:Locations,catalog:SessionCatalog,
                         app:URL = Bundle.main.bundleURL) -> CleanupPlan? {
         guard session.deleted, catalog.isDeleted(session),session.stillOwnsDirectory else { return nil }
+        let targets = candidates(session,loc:loc,catalog:catalog,app:app)
+        return targets.isEmpty ? nil : CleanupPlan(session:session,folders:targets)
+    }
+
+    // Preview only. Execution still requires the post-delete checks in prepare.
+    static func candidates(_ session: SessionInfo, loc: Locations, catalog: SessionCatalog,
+                           app: URL = Bundle.main.bundleURL) -> [CleanupFolder] {
+        let owner = session.canOpen ? session.threadID : nil
+        guard session.stillOwnsDirectory, !catalog.uncertain.contains(session.workspace),
+              !catalog.protected(session.workspace, excluding:owner) else { return [] }
         let bundle = app.resolvingSymlinksInPath().path.lowercased()
         var targets = [CleanupFolder]()
         for (url,area) in loc.managedFolders(session) {
             let key = url.path.lowercased()
-            guard !catalog.protected(url.path), bundle != key, !bundle.hasPrefix(key+"/"),
+            guard !catalog.protected(url.path, excluding:owner), bundle != key, !bundle.hasPrefix(key+"/"),
                   let folder = CleanupFolder.inspect(url,area:area) else { continue }
             if area != .session {
                 guard let names = try? FileManager.default.contentsOfDirectory(atPath:url.path),
@@ -43,7 +53,7 @@ struct CleanupPlan: Identifiable, Sendable, Equatable {
             }
             targets.append(folder)
         }
-        return targets.isEmpty ? nil : CleanupPlan(session:session,folders:targets)
+        return targets
     }
 }
 

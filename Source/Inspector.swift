@@ -41,6 +41,13 @@ struct Inspector: View {
                     }
                 }
                 if session?.deleted == true { deletionNotice }
+                if e.isRoot, let session, session.canOpen {
+                    Button { model.beginManagement(e) } label: {
+                        Label(session.state == .archived ? "恢复或删除会话…" : "归档或删除会话…",
+                              systemImage:session.state == .archived ? "arrow.uturn.backward" : "archivebox")
+                            .font(.system(size:12.5,weight:.medium)).foregroundStyle(Color.action)
+                    }.buttonStyle(.plain).disabled(model.moving)
+                }
                 if !e.missing { buttons }
                 if e.isRoot { storage }
                 if e.directory && (!e.missing || e.isRoot) && !e.unreadable { children }
