@@ -20,8 +20,8 @@ enum FileType: String, CaseIterable, Hashable, Sendable {
 struct Entry: Hashable, Sendable, Identifiable {
     let path: String
     let name: String
-    let root: String
-    let parent: String?
+    var root: String
+    var parent: String?
     let area: Area
     let directory: Bool
     var alias = false
@@ -32,15 +32,17 @@ struct Entry: Hashable, Sendable, Identifiable {
     var count = 0
     var origin: Origin?
     var missing = false
-    var id: String { area == .outside ? root+"\u{1f}"+path : path }
-    var isLinked: Bool { area == .outside && parent == root }
+    var linkRoot: String?
+    var id: String { area == .outside ? (linkRoot ?? root)+"\u{1f}"+path : path }
+    var isLinked: Bool { area == .outside && parent == (linkRoot ?? root) }
     var url: URL { URL(fileURLWithPath:path, isDirectory: directory) }
     var kind: FileType { FileType(name:name) }
-    var isRoot: Bool { area == .session }
+    var isRoot: Bool { area == .session && parent == nil }
     var ext: String { (name as NSString).pathExtension.lowercased() }
     var display: String {
         if parent == root {
             switch area {
+            case .session: return "其他工作目录 · " + name
             case .image, .visualization: return area.rawValue
             default: break
             }
@@ -64,6 +66,9 @@ struct Index: Sendable {
     var fileCount = 0
     var truncated = false
     var scanned = Date()
+    func otherWorkspaces(_ root:String) -> [String] {
+        (children[root] ?? []).filter { entries[$0]?.area == .session }
+    }
     func ancestors(of path: String) -> [String] {
         var list = [String]()
         var k = entries[path]?.parent
@@ -121,7 +126,8 @@ final class Scanner {
         result.bases = loc.bases.map(\.path)
         result.hasDB = meta.available
         result.statusReliable = meta.reliable
-        let known = meta.resolved(loc,remembered:remembered)
+        var previous = [String:String]()
+        let known = meta.resolved(loc,remembered:remembered,previous:&previous)
         result.observed = meta.sessions.filter { !$0.value.linkOnly }
         if options.findExternal {
             let found = (history ?? HistoryCache()).read(loc,meta.sessions)
@@ -164,6 +170,24 @@ final class Scanner {
             result.entries[path] = root
             result.children[path] = list.map(\.id)
         }
+        // Reparent after scanning so linked files and favorites keep their
+        // original keys, regardless of directory enumeration order.
+        var folded = Set<String>()
+        for path in previous.keys.sorted() {
+            guard let owner = previous[path], result.sessions[owner]?.canOpen == true,
+                  var root = result.entries[owner], var folder = result.entries[path],
+                  root.isRoot, folder.isRoot else { continue }
+            folder.parent = owner
+            result.entries[path] = folder
+            setOwner(owner,for:path)
+            result.children[owner,default:[]].append(path)
+            root.count += folder.count
+            root.date = max(root.date,folder.date)
+            result.entries[owner] = root
+            result.sessions[path] = nil
+            folded.insert(path)
+        }
+        result.roots.removeAll { folded.contains($0) }
         for session in result.sessions.values where session.deleted {
             if let plan = CleanupPlan.prepare(session,loc:loc,catalog:meta) {
                 result.cleanup[session.workspace] = plan
@@ -177,6 +201,13 @@ final class Scanner {
         }
         result.scanned = Date()
         return result
+    }
+    private func setOwner(_ owner:String,for key:String) {
+        guard var entry = result.entries[key] else { return }
+        if entry.area == .outside { entry.linkRoot = entry.root }
+        entry.root = owner
+        result.entries[key] = entry
+        for child in result.children[key] ?? [] { setOwner(owner,for:child) }
     }
     private func attachments(_ session:SessionInfo) -> [Entry] {
         var list = [Entry]()

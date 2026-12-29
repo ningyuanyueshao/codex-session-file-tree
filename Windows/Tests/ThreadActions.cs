@@ -69,8 +69,25 @@ namespace SessionTree
             return 0;
         }
 
+        static void CheckDesktopCLI(string home)
+        {
+            var bin = Path.Combine(home, @"OpenAI\Codex\bin");
+            Check(!CodexCLI.DesktopBinaries(bin, new string[0]).Any(), "missing CLI directory");
+            var files = new[] { "0000000000000000", "deadbeef12345678", "unrelated-folder" }
+                .Select(d => Path.Combine(Directory.CreateDirectory(Path.Combine(bin, d)).FullName, "codex.exe")).ToArray();
+            foreach (var file in files) File.WriteAllText(file, "fixture");
+            File.SetLastWriteTimeUtc(files[0], DateTime.UtcNow.AddDays(-1));
+            var running = new[] { files[2], files[0].ToUpperInvariant() };
+            Check(CodexCLI.DesktopBinaries(bin, running).SequenceEqual(new[] { files[0], files[1] }), "prefer running desktop CLI");
+            Check(CodexCLI.DesktopBinaries(bin, new string[0]).First() == files[1], "newest installed desktop CLI");
+            Check(CodexCLI.Executable(files[0]) == files[0] && CodexCLI.Executable(Path.Combine(home, "codex.exe")) == null,
+                  "respect explicit CLI selection");
+            Console.WriteLine("PASS versioned CLI discovery");
+        }
+
         static void CheckManagement(Locations loc, Index index)
         {
+            CheckDesktopCLI(loc.Home);
             var session = index.Roots.Single().Session;
             var exe = Assembly.GetExecutingAssembly().Location;
             var plan = new ThreadPlan(session, loc);

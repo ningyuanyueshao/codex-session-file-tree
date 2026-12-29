@@ -48,6 +48,8 @@ namespace SessionTree
             var keep = Paragraph(plan.Folders.Count == 0 ? "没有可安全清理的专属目录。仅删除会话，保留本地文件。" :
                 "保留本地文件，之后可在“已删除会话”中单独清理。");
             danger.Children.Add(keep);
+            if (e.OtherWorkspaces.Any())
+                danger.Children.Add(Paragraph("“其他工作目录”中的文件会保留，不参与本次清理。", 12.5));
             var list = new StackPanel();
             var boxes = new Dictionary<CheckBox, Target>();
             foreach (var folder in plan.Folders)
@@ -70,7 +72,7 @@ namespace SessionTree
             list.Children.Add(Paragraph("勾选的整个目录将移入回收站，包括隐藏文件和未展开的内容。外部关联文件保留。"));
             danger.Children.Add(list);
             content.Children.Add(danger);
-            if (!ready) content.Children.Add(Paragraph("找不到 Codex。请取消后在右上角设置中选择本机的 codex.exe。", 12, "Orange"));
+            if (!ready) content.Children.Add(Paragraph("未找到 Codex 命令行程序。即使桌面应用已打开，管理会话仍需要 codex.exe。请取消后在右上角设置中选择命令行程序。", 12, "Orange"));
             var footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
                                           Margin = new Thickness(0,13,0,0) };
             var back = Btn("取消", cancel, null, "Soft");

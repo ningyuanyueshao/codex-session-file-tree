@@ -210,7 +210,8 @@ namespace SessionTree
         static bool SameSource(Entry a, Entry b)
         {
             return a.Root && b.Root && a.Session.Id == b.Session.Id && a.Session.Identity == b.Session.Identity &&
-                a.Session.Source == b.Session.Source && a.Session.Day == b.Session.Day;
+                a.Session.Source == b.Session.Source && a.Session.Day == b.Session.Day &&
+                a.OtherWorkspaces.SequenceEqual(b.OtherWorkspaces, Paths.Compare);
         }
 
         void QueueUsage(Index previous, bool force)
@@ -244,7 +245,7 @@ namespace SessionTree
                 var location = index.Locations;
                 measuring = true;
                 var dispatcher = Root.Dispatcher;
-                Task.Run(() => DiskUsage.Measure(location, root.Session)).ContinueWith(task => {
+                Task.Run(() => DiskUsage.Measure(location, root.Session, root.OtherWorkspaces)).ContinueWith(task => {
                     var report = task.IsFaulted ? new DiskUsage { Partial = true, Measured = DateTime.UtcNow } : task.Result;
                     dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => {
                         measuring = false;

@@ -104,11 +104,25 @@ struct SessionCatalog: Sendable {
 
     // An unmatched folder by itself is never evidence of deletion. Use a
     // previous observed mapping or Codex's paired path and output hints.
-    func resolved(_ loc:Locations, remembered:[String:SessionInfo]) -> [String:SessionInfo] {
+    func resolved(_ loc:Locations, remembered:[String:SessionInfo], previous:inout [String:String]) -> [String:SessionInfo] {
         var result = sessions
+        let byID = Dictionary(grouping:sessions.values.filter { !$0.linkOnly && $0.canOpen }) { $0.threadID?.lowercased() ?? "" }
         let past = evidence.merging(remembered) { _, previous in previous }
         for (p,var s) in past where result[p] == nil {
             guard s.workspace == p, loc.isWorkspace(p), let id = s.threadID, UUID(uuidString:id) != nil else { continue }
+            // A later turn may have a different cwd. Only group for browsing,
+            // never add an earlier workspace to a live session's cleanup plan.
+            if reliable, s.deletionConfirmed != true, let matches = byID[id.lowercased()], matches.count == 1,
+               let current = matches.first, !uncertain.contains(p), !protected(p,excluding:id),
+               evidence[p] == nil || evidence[p]?.threadID?.lowercased() == id.lowercased(),
+               let folder = CleanupFolder.inspect(URL(fileURLWithPath:p,isDirectory:true),area:.session),
+               remembered[p] == nil || folder.fingerprint == s.folderIdentity {
+                let a = p.lowercased(), b = current.workspace.lowercased()
+                if a != b && !a.hasPrefix(b+"/") && !b.hasPrefix(a+"/") {
+                    previous[p] = current.workspace
+                    continue
+                }
+            }
             if isDeleted(s) && s.stillOwnsDirectory {
                 s.state = .deleted
             } else {
@@ -266,7 +280,7 @@ enum SessionReader {
         }
         for (p,ids) in owners {
             guard ids.count == 1, let id = ids.first, hints.paired(id) == p else { catalog.uncertain.insert(p); continue }
-            if catalog.ids.contains(id) { catalog.occupied[p.lowercased(),default:[]].insert(id); continue }
+            if catalog.ids.contains(id) { catalog.occupied[p.lowercased(),default:[]].insert(id) }
             catalog.evidence[p] = SessionInfo(workspace:p,threadID:id,name:(p as NSString).lastPathComponent,updated:.distantPast)
         }
     }

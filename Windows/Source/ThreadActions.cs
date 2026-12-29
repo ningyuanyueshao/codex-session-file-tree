@@ -72,15 +72,52 @@ namespace SessionTree
         const string Unsupported = "无法核对 Codex 返回的会话信息。请确认所选程序与当前账号、版本和数据目录一致。";
         const string TimeoutMessage = "Codex 连接中断或超时。请先核对结果，应用不会自动重试。";
 
+        static IEnumerable<string> RunningBinaries()
+        {
+            foreach (var process in Process.GetProcessesByName("codex"))
+            using (process)
+            {
+                string path;
+                try { path = process.MainModule.FileName; }
+                catch (System.ComponentModel.Win32Exception) { continue; }
+                catch (InvalidOperationException) { continue; }
+                yield return path;
+            }
+        }
+
+        // Desktop updates put the CLI in bin\<build hash>. A process name
+        // alone is never a source of executable paths, only a tie-breaker.
+        internal static IEnumerable<string> DesktopBinaries(string bin, IEnumerable<string> running)
+        {
+            if (!Paths.PlainChain(bin)) return new string[0];
+            try
+            {
+                var candidates = new DirectoryInfo(bin).GetDirectories()
+                    .Where(d => d.Name.Length >= 16 && d.Name.Length <= 64 && d.Name.All(Uri.IsHexDigit) &&
+                        Paths.PlainDirectory(d.FullName))
+                    .Select(d => new FileInfo(Path.Combine(d.FullName, "codex.exe")))
+                    .Where(f => f.Exists && (f.Attributes & FileAttributes.ReparsePoint) == 0).ToArray();
+                if (candidates.Length < 2) return candidates.Select(f => f.FullName);
+                var active = new HashSet<string>(running, Paths.Compare);
+                return candidates.OrderByDescending(f => active.Contains(f.FullName))
+                    .ThenByDescending(f => f.LastWriteTimeUtc).ThenBy(f => f.FullName, Paths.Compare)
+                    .Select(f => f.FullName).ToArray();
+            }
+            catch (IOException) { return new string[0]; }
+            catch (UnauthorizedAccessException) { return new string[0]; }
+        }
+
         static IEnumerable<string> Candidates()
         {
             var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             var apps = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
             var npm = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            var bin = Path.Combine(local, @"OpenAI\Codex\bin");
+            foreach (var path in DesktopBinaries(bin, RunningBinaries())) yield return path;
+            yield return Path.Combine(bin, "codex.exe");
             yield return Path.Combine(local, @"Microsoft\WindowsApps\codex.exe");
             yield return Path.Combine(local, @"Programs\Codex\resources\codex.exe");
-            yield return Path.Combine(local, @"OpenAI\Codex\bin\codex.exe");
             yield return Path.Combine(apps, @"Codex\resources\codex.exe");
             yield return Path.Combine(home, @".local\bin\codex.exe");
             yield return Path.Combine(home, @"scoop\apps\codex\current\codex.exe");

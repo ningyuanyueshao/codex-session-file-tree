@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
@@ -12,8 +13,7 @@ namespace SessionTree
         public long Bytes;
     }
 
-    // Runs independently of the lazy index. Only the workspace and its two
-    // optional attachment roots are eligible, never manually associated paths.
+    // Measure confirmed workspaces and attachments, never external links.
     sealed class DiskUsage
     {
         public long Logical, Allocated;
@@ -56,11 +56,13 @@ namespace SessionTree
         static readonly int IdSize = Marshal.SizeOf(typeof(FileId));
         static readonly int CompressionSize = Marshal.SizeOf(typeof(CompressionInfo));
 
-        public static DiskUsage Measure(Locations loc, Session session)
+        public static DiskUsage Measure(Locations loc, Session session, IEnumerable<string> previous = null)
         {
             var result = new DiskUsage();
             var links = new HashSet<FileId>();
             if (loc.Workspace(session.Root)) result.MeasureRoot(session.Root, links);
+            if (previous != null)
+                foreach (var path in previous.Where(loc.Workspace)) result.MeasureRoot(path, links);
             foreach (var pair in loc.Attachments(session)) result.MeasureRoot(pair.Key, links);
             result.Measured = DateTime.UtcNow;
             return result;

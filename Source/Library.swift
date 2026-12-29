@@ -123,7 +123,7 @@ final class Library: ObservableObject {
         location.extraBases.formUnion(next.bases.dropFirst())
         var inputs = [String:StorageSource]()
         for (key, session) in next.sessions {
-            let source = StorageSource(session,location)
+            let source = StorageSource(session,location,previous:next.otherWorkspaces(key))
             inputs[key] = source
             if force || sources[key] != source || next.entries[key] != index.entries[key] ||
                 (usage[key]?.measured.timeIntervalSinceNow ?? 0) < -300 {
@@ -280,8 +280,9 @@ final class Library: ObservableObject {
     }
     func removeLink(_ entry: Entry) {
         guard entry.isLinked else { return }
-        options.manual[entry.root]?.removeAll { $0 == entry.path }
-        options.ignored[entry.root,default:[]].append(entry.path)
+        let root = entry.linkRoot ?? entry.root
+        options.manual[root]?.removeAll { $0 == entry.path }
+        options.ignored[root,default:[]].append(entry.path)
         saveLinks()
         filter.favorites.remove(entry.id)
         defaults.set(Array(filter.favorites),forKey:"stars")

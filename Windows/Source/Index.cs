@@ -19,6 +19,7 @@ namespace SessionTree
         public long Size;
         public DateTime Modified;
         public bool Root { get { return Parent == null; } }
+        public IEnumerable<string> OtherWorkspaces { get { return Children.Where(e => e.Area == "session").Select(e => e.Path); } }
         public bool Linked { get { return Origin != null; } }
         public bool Output { get { return Area == "outputs" || Area == "image" || Area == "visualization"; } }
         public string Title
@@ -26,6 +27,7 @@ namespace SessionTree
             get
             {
                 if (Root) return Session.Name;
+                if (Area == "session") return "其他工作目录 · " + Name;
                 return Parent.Root && (Area == "image" || Area == "visualization") ? Rules.Areas[Area] : Name;
             }
         }
@@ -51,6 +53,12 @@ namespace SessionTree
             if (child.Missing) return;
             Count += child.Folder ? child.Count : 1;
             if (child.Modified > Modified) Modified = child.Modified;
+        }
+
+        public void SetSession(Session owner)
+        {
+            Session = owner;
+            foreach (var child in Children) child.SetSession(owner);
         }
     }
 
@@ -84,12 +92,13 @@ namespace SessionTree
                 if (!old.Items.TryGetValue(e.Id, out before) || before.Path != e.Path || before.Modified != e.Modified ||
                     before.Count != e.Count || before.Folder != e.Folder || before.Alias != e.Alias || before.Lazy != e.Lazy ||
                     before.Unreadable != e.Unreadable || before.Size != e.Size || before.Missing != e.Missing ||
-                    before.Origin != e.Origin || before.Area != e.Area) return false;
+                    before.Origin != e.Origin || before.Area != e.Area || before.Root != e.Root ||
+                    before.Session.Root != e.Session.Root) return false;
                 if (!e.Root) continue;
                 var a = e.Session;
                 var b = before.Session;
                 if (a.Id != b.Id || a.Name != b.Name || a.Automation != b.Automation || a.State != b.State ||
-                    a.Updated != b.Updated || a.Identity != b.Identity) return false;
+                    a.Updated != b.Updated || a.Identity != b.Identity || a.WorkingDirectory != b.WorkingDirectory) return false;
             }
             return true;
         }
@@ -140,7 +149,8 @@ namespace SessionTree
         public Index Scan(History history, bool force = false)
         {
             index.Meta = Catalog.Read(loc);
-            var known = index.Meta.Resolve(loc, prefs);
+            var previous = new Dictionary<string, string>(Paths.Compare);
+            var known = index.Meta.Resolve(loc, prefs, previous);
             ReadLinks(history, force);
             bool readable = false;
             foreach (string directory in loc.Bases.OrderBy(p => p, Paths.Compare))
@@ -187,6 +197,18 @@ namespace SessionTree
                 index.Items[s.Root] = root;
                 index.Roots.Add(root);
             }
+            // Fold only after scanning so favorites, file IDs and manual links
+            // keep their original keys regardless of directory enumeration order.
+            foreach (var pair in previous.OrderBy(p => p.Key, Paths.Compare))
+            {
+                Entry folder, owner;
+                if (!index.Items.TryGetValue(pair.Key, out folder) || !index.Items.TryGetValue(pair.Value, out owner)
+                    || !owner.Root || !folder.Root || !owner.Session.CanOpen) continue;
+                folder.Parent = owner;
+                folder.SetSession(owner.Session);
+                owner.Add(folder);
+            }
+            index.Roots.RemoveAll(e => !e.Root);
             foreach (var root in index.Roots.Where(e => e.Session.Deleted))
             {
                 var plan = Cleanup.Prepare(loc, index.Meta, root.Session);

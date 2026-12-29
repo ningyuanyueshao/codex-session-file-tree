@@ -53,6 +53,29 @@ namespace SessionTree
         static void CheckRoots(Index index, Preferences prefs, string home, string phase, string file)
         {
             var all = new Results(index, prefs, new Filter());
+            var moved = Path.Combine(home, @"Documents\Codex\2026-06-25\moved");
+            if (index.Items.ContainsKey(moved))
+            {
+                var old = index.Items[Path.Combine(home, @"Archive\Codex\2026-06-25\same")];
+                var current = index.Items[moved];
+                var oldKey = Path.Combine(old.Path, @"outputs\kept.txt");
+                var blocked = phase == "multi-protected" || phase == "multi-reused";
+                Check(index.Meta.Reliable && !index.Plans.Any() && all.Count == (blocked ? 6 : 5), "workspace change totals");
+                Check(!new ThreadPlan(current.Session, index.Locations).Folders.Any(t => Paths.Compare.Equals(t.Path, old.Path)),
+                    "previous location excluded from cleanup");
+                if (blocked)
+                {
+                    Check(old.Root && old.Session.Id == null && !current.OtherWorkspaces.Any(), "shared or replaced directory stays separate");
+                    return;
+                }
+                Check(!old.Root && old.Parent == current && index.Items[oldKey].Session == current.Session &&
+                    current.Session.Name == "再次改名" && current.Count == 2, "one session across workspaces");
+                Check(DiskUsage.Measure(index.Locations, current.Session, current.OtherWorkspaces).Logical == 9, "combined disk usage");
+                var results = new Results(index, prefs, new Filter { Search = "再次改名 kept.txt" });
+                Check(results.Count == 1 && results.Rows.Last().Item.Id == oldKey, "old file searchable by current title");
+                if (phase == "multi-moved") Check(results.Rows.Last().Starred, "favorites survive cwd changes");
+                return;
+            }
             Check(index.Meta.Available && index.Meta.Reliable && index.Meta.Live.Count == 5 && all.Count == 5 &&
                 all.Counts["tree"] == 5 && index.Locations.Bases.Count == 3 && !index.Plans.Any(), "multiple roots");
             var first = index.Items[Path.Combine(home, @"Documents\Codex\2026-06-25\same")];
@@ -88,7 +111,7 @@ namespace SessionTree
             var root = Path.Combine(loc.Base, @"2026-12-28\chat-0");
             var work = Path.Combine(root, "work");
             var file = Path.Combine(home, "preferences.json");
-            var prefs = Preferences.Load(file);
+            var prefs = phase == "multi-hint" ? new Preferences() : Preferences.Load(file);
             var index = new Scanner(loc, prefs).Scan(new History());
             if (phase == "manage") { CheckManagement(loc, index); return; }
             if (phase.StartsWith("multi-")) { CheckRoots(index, prefs, home, phase, file); return; }

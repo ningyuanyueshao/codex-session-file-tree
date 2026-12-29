@@ -105,6 +105,9 @@ struct ThreadReview: View {
                 if deleting {
                     Label("将永久删除此会话和它派生的所有子会话，无法恢复。",systemImage:"exclamationmark.triangle.fill")
                         .foregroundStyle(Color.red).font(.system(size:12.5,weight:.medium))
+                    if !model.index.otherWorkspaces(plan.id).isEmpty {
+                        Text("“其他工作目录”中的文件会保留，不参与本次清理。").font(.callout).foregroundStyle(.secondary)
+                    }
                     if plan.folders.isEmpty {
                         Text("没有可安全清理的专属目录。仅删除会话，保留本地文件。")
                             .font(.callout).foregroundStyle(.secondary)
@@ -122,7 +125,7 @@ struct ThreadReview: View {
                 }
             }.disabled(model.moving)
             if model.cliURL == nil {
-                Text("找不到 Codex。请取消后在右上角设置中选择 Codex 命令行程序。").foregroundStyle(.orange).font(.callout)
+                Text("未找到 Codex 命令行程序。请取消后在右上角设置中选择命令行程序。").foregroundStyle(.orange).font(.callout)
             }
             Divider()
             HStack(spacing:10) {

@@ -16,23 +16,45 @@ if CommandLine.arguments.count > 2 {
     precondition(home.path == URL(fileURLWithPath:FileManager.default.currentDirectoryPath).appendingPathComponent("Build/fixture").path)
     let file = home.appendingPathComponent("remembered.json")
     var past = [String:SessionInfo]()
-    if phase != "multi-initial" {
+    if phase != "multi-initial" && phase != "multi-hint" {
         past = try JSONDecoder().decode([String:SessionInfo].self,from:Data(contentsOf:file))
     }
     let scan = Scanner(Locations(home:home),remembered:past).scan()
     var view = Filter()
     let (rows,total) = view.browse(scan)
-    precondition(scan.hasDB && scan.statusReliable && total == 5 && view.totals(scan)[.tree] == 5)
     precondition(scan.bases.count == 3 && scan.cleanup.isEmpty)
     let first = home.appendingPathComponent("Documents/Codex/2026-06-25/same").path
     let second = home.appendingPathComponent("Archive/Codex/2026-06-25/same").path
     let key = second + "/outputs/kept.txt"
+    var loc = Locations(home:home)
+    loc.extraBases.formUnion(scan.bases.dropFirst())
+    let moved = home.appendingPathComponent("Documents/Codex/2026-06-25/moved").path
+    if ["multi-moved","multi-hint","multi-protected","multi-reused"].contains(phase) {
+        let current = scan.sessions[moved]!
+        let blocked = phase == "multi-protected" || phase == "multi-reused"
+        precondition(scan.hasDB && scan.statusReliable && total == (blocked ? 6 : 5))
+        let targets = CleanupPlan.candidates(current,loc:loc,catalog:SessionReader.read(loc))
+        precondition(!targets.contains { $0.path == second })
+        if blocked {
+            precondition(scan.entries[second]?.isRoot == true && scan.sessions[second]?.threadID == nil)
+            precondition(scan.otherWorkspaces(moved).isEmpty)
+        } else {
+            precondition(scan.entries[second]?.parent == moved && scan.entries[second]?.isRoot == false)
+            precondition(scan.entries[key]?.root == moved && current.name == "再次改名" && scan.entries[moved]?.count == 2)
+            let source = StorageSource(current,loc,previous:scan.otherWorkspaces(moved))
+            precondition(DiskUsage.measure(source).logical == 9)
+            view.text = "再次改名 kept.txt"
+            let (hits,found) = view.browse(scan)
+            precondition(found == 1 && hits.last?.id == key)
+        }
+        print("PASS \(phase)")
+        exit(0)
+    }
+    precondition(scan.hasDB && scan.statusReliable && total == 5 && view.totals(scan)[.tree] == 5)
     let title = phase == "multi-initial" ? "同名" : phase == "multi-renamed" ? "首次改名" : "再次改名"
     precondition(scan.sessions[first]?.name == "同名" && scan.sessions[second]?.name == title)
     precondition(scan.sessions[first]?.threadID != scan.sessions[second]?.threadID)
     precondition(scan.entries[key]?.root == second)
-    var loc = Locations(home:home)
-    loc.extraBases.formUnion(scan.bases.dropFirst())
     func usage(_ session:SessionInfo) -> DiskUsage { DiskUsage.measure(StorageSource(session,loc)) }
     let report = usage(scan.sessions[first]!)
     precondition(!report.partial && report.files == 7 && report.logical == 30035 && report.allocated > 0)

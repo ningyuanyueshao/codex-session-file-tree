@@ -170,7 +170,8 @@ namespace SessionTree
                     continue;
                 }
                 if (ids.Contains(id)) Record(occupied, path, id);
-                else evidence[path] = new Session { Root = path, Id = id, Name = Path.GetFileName(path), Source = loc.Codex };
+                // The output location can stay put when a later turn changes cwd.
+                evidence[path] = new Session { Root = path, Id = id, Name = Path.GetFileName(path), Source = loc.Codex };
             }
         }
 
@@ -189,13 +190,30 @@ namespace SessionTree
             return FolderIdentity.SameOrGone(s.Root, s.Identity);
         }
 
-        public Dictionary<string, Session> Resolve(Locations loc, Preferences prefs)
+        public Dictionary<string, Session> Resolve(Locations loc, Preferences prefs, IDictionary<string, string> previous)
         {
             var known = new Dictionary<string, Session>(Live, Paths.Compare);
+            var byId = Live.Values.Where(s => !s.LinkOnly).ToLookup(s => s.Id, Paths.Compare);
             foreach (var old in prefs.Known.Concat(evidence.Values))
             {
-                if (!loc.Workspace(old.Root) || !Paths.IsId(old.Id) || known.ContainsKey(old.Root)
+                if (!loc.Workspace(old.Root) || !Paths.IsId(old.Id) || known.ContainsKey(old.Root) || previous.ContainsKey(old.Root)
                     || !Paths.Compare.Equals(old.Source, loc.Codex)) continue;
+                // Only group for browsing. Keep the actual cwd and cleanup roots
+                // independent of remembered paths, even when their UUID agrees.
+                Session hint;
+                evidence.TryGetValue(old.Root, out hint);
+                if (Reliable && !old.DeletionConfirmed && byId[old.Id].Count() == 1 &&
+                    !Protected(old.Root, old.Id) && (hint == null || Paths.Compare.Equals(hint.Id, old.Id)))
+                {
+                    var current = byId[old.Id].First();
+                    var identity = FolderIdentity.Read(old.Root);
+                    if (identity != null && (identity == old.Identity || old == hint)
+                        && !Paths.Overlap(current.Root, old.Root))
+                    {
+                        previous.Add(old.Root, current.Root);
+                        continue;
+                    }
+                }
                 var s = old.Copy();
                 if (Deleted(loc, s)) s.State = "deleted";
                 else { s.State = "unknown"; s.Id = null; }

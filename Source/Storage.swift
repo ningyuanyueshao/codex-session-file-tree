@@ -7,9 +7,10 @@ struct StorageSource: Equatable, Sendable {
     let folders: [String]
     let identity: String?
 
-    init(_ session: SessionInfo, _ loc: Locations) {
+    init(_ session: SessionInfo, _ loc: Locations, previous:[String] = []) {
         var paths = [String]()
         if loc.isWorkspace(session.workspace) { paths.append(session.workspace) }
+        paths += previous.filter { loc.isWorkspace($0) }
         paths += loc.attachments(session).map { $0.0.path }
         folders = paths
         identity = session.folderIdentity

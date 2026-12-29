@@ -100,6 +100,30 @@ def run(sandbox):
         db.execute('update threads set name=?,updated_at=? where id=?', ('再次改名', stamp(2028), tid(1)))
         db.commit()
         check('multi-restarted')
+
+        # A new turn gets a new cwd, while the original outputs stay in place.
+        # Test both remembered identity and a first launch with only paired hints.
+        moved = local / day / 'moved'
+        moved.mkdir()
+        (moved / 'now.txt').write_bytes(b'new')
+        db.execute('update threads set cwd=? where id=?', (str(moved), tid(1)))
+        db.commit()
+        check('multi-moved')
+        for key, path in [('thread-workspace-root-hints', second),
+                          ('thread-projectless-output-directories', b / 'outputs')]:
+            settings.execute('insert into settings values (?,?,?)', ('fixture', key, json.dumps({tid(1): str(path)})))
+        settings.commit()
+        check('multi-hint')
+        db.execute('create table project_roots(path text)')
+        db.execute('insert into project_roots values (?)', (str(b / 'project'),))
+        db.commit()
+        check('multi-protected')
+        db.execute('delete from project_roots')
+        db.commit()
+        b.rename(home / 'original-directory')
+        (b / 'outputs').mkdir(parents=True)
+        (b / 'outputs' / 'kept.txt').write_bytes(b'unrelated')
+        check('multi-reused')
     finally:
         db.close()
         settings.close()
