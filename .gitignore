@@ -1,0 +1,25 @@
+# macOS and Swift build products
+.DS_Store
+._*
+/Build/
+/.build/
+/DerivedData/
+/.swiftpm/
+xcuserdata/
+*.app/
+*.dSYM/
+*.zip
+*.dmg
+__pycache__/
+*.pyc
+
+# Local Codex data and personal configuration
+.env
+.env.*
+.codex/
+*.sqlite
+*.sqlite-*
+*.jsonl
+*.p12
+*.p8
+*.pem
