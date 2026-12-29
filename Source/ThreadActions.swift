@@ -144,7 +144,8 @@ enum CodexCLI {
             throw ThreadProblem("Codex 连接中断或超时。请在 Codex 中核对结果，应用不会自动重试。")
         }
 
-        let hello = try call("initialize",1,["clientInfo":["name":"session_tree","version":"1.1"]])
+        let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "dev"
+        let hello = try call("initialize",1,["clientInfo":["name":"session_tree","version":version]])
         guard let base = hello["codexHome"] as? String, base.hasPrefix("/"),
               URL(fileURLWithPath:base).standardizedFileURL.path == loc.codex.standardizedFileURL.path else { throw ThreadProblem.unsupported }
         try send("initialized",nil,[:])

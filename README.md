@@ -1,41 +1,60 @@
 # 会话文件树 · Codex Session File Tree
 
-在 Mac 和 Windows 上按 Codex 会话标题查找脚本、图片和交付文件。记得是哪次聊天、却忘了文件名时，展开会话就能看到原来的目录结构。
+按 Codex 非项目会话的标题找回脚本、图片和交付文件。展开一次对话，就能看到它的 `work`、`outputs` 和关联文件，直接预览或定位磁盘原件。
 
-![会话文件树的示例界面，按标题展开 outputs 和 work](docs/preview.png)
+## 下载 v1.2
 
-*截图使用虚构的会话和文件。此工具为独立开发，适用于保存在本机的 Codex 非项目会话。*
+| 系统 | 应用下载 | 运行要求 |
+| --- | --- | --- |
+| macOS | [下载 Mac 通用版 ZIP](https://github.com/ningyuanyueshao/codex-session-file-tree/releases/download/v1.2/Codex-Session-Tree-v1.2-macOS-universal.zip) | macOS 14 或更高版本，支持 Apple 芯片和 Intel |
+| Windows | [下载 Windows 版 ZIP](https://github.com/ningyuanyueshao/codex-session-file-tree/releases/download/v1.2/Codex-Session-Tree-v1.2-Windows.zip) | 64 位 Windows 10 / 11，.NET Framework 4.8 或更高版本 |
 
-## 下载与使用
+[发布说明与 SHA-256 校验值](https://github.com/ningyuanyueshao/codex-session-file-tree/releases/tag/v1.2) · [Mac 使用说明](使用说明.md) · [Windows 使用说明](Windows/README.md) · [下载 v1.2 源码](https://github.com/ningyuanyueshao/codex-session-file-tree/archive/refs/tags/v1.2.zip)
 
-**版本提示**　定时任务、磁盘占用和直接管理会话是本分支的新功能。原始 v1.1 发布包不包含这些功能。试用时请在 [双平台构建记录](https://github.com/ningyuanyueshao/codex-session-file-tree/actions/workflows/platforms.yml) 中核对分支和提交，登录后从对应运行的 Artifacts 区下载 `session-tree-macOS` 或 `session-tree-Windows`，也可按下文从源码构建。
+- **Mac**　解压后将「会话文件树.app」拖到“应用程序”并打开。若系统询问“文稿”访问权限，允许后即可浏览对应目录。
+- **Windows**　解压 ZIP，双击「会话文件树.exe」。无需安装 Python 或开发工具。
 
-### Windows
+Mac 应用使用临时签名，未经 Apple 公证。Windows 应用未签名。系统可能提示无法验证开发者。请核对下载来源和校验值，或从源码构建。另见 [Apple 的应用安全说明](https://support.apple.com/zh-cn/102445)。
 
-解压 Windows 版 ZIP 后双击 **会话文件树.exe**。使用 **Ctrl+F** 搜索，**空格** 预览，**Ctrl+Enter** 在资源管理器中定位。多个盘符的会话目录会自动合并，右上角设置可指定补充目录。
+## v1.2 新功能
 
-本仓库的 v1.1 原始发布包仅含 macOS 版。Windows 版可在仓库根目录运行 `python -X utf8 Windows/build.py --package` 构建，也可从成功的双平台 Actions 运行中下载对应产物。详见 [Windows 使用和构建说明](Windows/README.md)。
+这是首次同时提供 macOS 和 Windows 应用的正式版。两个平台都支持以下操作。
 
-![Windows 版会话文件树，使用虚构数据](docs/preview-windows.png)
+- **跨目录查找**　合并本机索引中已核实的多个会话目录，按会话 ID 关联标题。同名会话可以分别展开，改名后仍能找到原件。
+- **定时任务**　在左侧单独查看自动生成的会话。关闭“其他分类也显示定时任务”，就能将普通会话和定时任务分开浏览。
+- **磁盘占用**　查看每个会话的占用和文件数。选中会话，右侧列出最大的五个文件，点击文件名即可定位。磁盘占用按分配空间估算，排名按文件大小计算。
+- **会话管理**　右键会话标题可归档、恢复或永久删除。浏览文件无需启动 Codex。管理会话需要本机安装支持相应操作的 Codex 命令行程序，可在右上角设置中指定路径。
+
+> [!WARNING]
+> 默认操作是可恢复的归档。**永久删除会一并删除派生的子会话，无法撤销。** 本地文件默认保留。需要同时清理时，请主动勾选并核对每个目录。还原文件无法恢复对话。
+
+## 快速上手
+
+在左侧选择分类，搜索会话标题、日期或文件名。展开会话，单击文件查看详情。从“最近修改”或文件分类找到结果后，可用“在文件树中显示”返回原目录。
+
+| 操作 | Mac | Windows |
+| --- | --- | --- |
+| 搜索 | ⌘ F | Ctrl + F |
+| 放大预览或关闭预览 | 空格 / Esc | 空格 / Esc |
+| 在 Finder 或资源管理器中定位 | ⌘ ↩ | Ctrl + Enter |
+| 复制完整路径 | ⌘ ⇧ C | Ctrl + Shift + C |
+| 刷新 | ⌘ R | Ctrl + R 或 F5 |
 
 ### macOS
 
-1. 从 [GitHub Releases](https://github.com/ningyuanyueshao/codex-session-file-tree/releases/tag/v1.1) 下载 [macOS 通用版 ZIP](https://github.com/ningyuanyueshao/codex-session-file-tree/releases/download/v1.1/Codex-Session-Tree-v1.1-macOS-universal.zip)，解压后得到 **会话文件树.app**。
-2. 将应用拖到“应用程序”文件夹。如果系统询问“文稿”访问权限，允许后即可读取会话目录。
-3. 按 **⌘F** 搜索会话标题、日期、文件名或路径片段。选中结果后，按 **空格** 预览，按 **⌘↩** 在 Finder 中显示，按 **⌘⇧C** 复制完整路径。
+![Mac 版按会话标题展示文件树](docs/preview.png)
 
-Mac 版需要 **macOS 14 或更高版本**。发布包包含 Apple 芯片和 Intel 两种架构，在 Apple 芯片 Mac 上做过本机测试。Intel 架构的回归测试通过 Rosetta 运行，未在 Intel 硬件上实测。Mac 版使用 SwiftUI、AppKit 和 Quick Look，Windows 版在独立目录中使用 WPF。
+### Windows
 
-**签名说明**　发布包使用本地临时签名，未通过 Apple 开发者 ID 签名和公证。从互联网下载后，macOS 可能阻止打开。可以先审阅源码，再按照下方的步骤自行构建。详见 [Apple 关于在 Mac 上安全打开应用的说明](https://support.apple.com/zh-cn/102445)。
+![Windows 版按会话标题展示文件树](docs/preview-windows.png)
+
+*截图使用虚构的会话和文件。此工具为独立开发，适用于保存在本机的 Codex 非项目会话。*
 
 ## 能找到哪些文件
 
 - **会话目录**　按标题展开 `work` 和 `outputs`，也可以从“最近修改”“交付文件”或文件类型找回原件。
-- **定时任务**　单独浏览和搜索由 Codex 定时任务产生的会话。关闭设置中的“其他分类也显示定时任务”后，可将普通会话和定时任务分开查看。
-- **磁盘占用**　会话行显示专属文件的磁盘占用。选中会话后可查看最大的五个文件，点击文件名即可在 Finder 或资源管理器中定位。
 - **生成图片和可视化文件**　使用本机 Codex 记录中的会话 ID 匹配单独存放的目录。
 - **外部文件**　从部分成功的写入命令和文件变更记录中推断输出位置。可以关闭识别、手动关联或解除关联。动态路径可能无法自动识别。
-- **管理会话**　右键会话标题可归档或恢复。选择永久删除时默认保留文件，也可一起清理勾选的专属目录。**永久删除会连同派生的子会话一起删除，无法撤销。**
 - **已删除会话**　根据已有的会话和路径记录判断。可以逐项核对专属目录，确认后移入废纸篓或回收站。归档会话和外部关联文件不会被单独清理。
 
 详细的收录范围、快捷键、权限和清理方式见 [Mac 使用说明](使用说明.md) 和 [Windows 使用说明](Windows/README.md)。
@@ -48,11 +67,19 @@ Mac 版需要 **macOS 14 或更高版本**。发布包包含 Apple 芯片和 Int
 
 在其他地方删除的会话，删除状态由本地索引推断。清理前请核对完整路径。选择整个会话目录后，隐藏文件、依赖和未展开的内容也会一起移动。
 
-## 双平台维护
+## 从源码构建
+
+Mac 版使用 SwiftUI、AppKit 和 Quick Look。Windows 版使用 C# 和 WPF。两个平台分别编译，各自生成独立的应用。
+
+在 64 位 Windows 上安装 Python 3.11 后，在仓库根目录运行以下命令。测试通过后，压缩包位于 `Build\release`。
+
+```powershell
+python -X utf8 Windows/build.py --package
+```
 
 Windows 构建会读取现有 Swift 中的分类、扩展名、延迟加载和扫描限制，以及 `Info.plist` 中的版本号。两端使用原有测试样例和[同一组浏览预期](Compatibility/browse.json)。修改索引、搜索或交互逻辑时，请同步检查两端实现。验证命令和对应文件见 [兼容性说明](Compatibility/README.md)。
 
-## Mac 本地编译
+### Mac 本地编译
 
 安装包含 Swift 的 Xcode 或 Xcode 命令行工具后，进入仓库根目录。以下命令为当前 Mac 的架构构建应用，产物保存在 `Build/`。开发环境为 macOS 15.8.2 和 Swift 6.1.2，使用 Swift 5 语言模式。
 
@@ -67,9 +94,10 @@ open "Build/会话文件树.app"
 bash package.sh
 ```
 
-## Mac 回归测试
+### Mac 回归测试
 
 ```sh
+bash Compatibility/test-mac.sh
 bash Tests/test.sh
 ```
 
@@ -92,4 +120,4 @@ bash Tests/test.sh "$PWD/Build/Previews"
 - Window.swift、Tree.swift、Inspector.swift、Preview.swift、Style.swift 和 Sidebar.swift 实现界面。
 - Icon.swift 生成应用图标，Info.plist 提供系统权限说明。
 
-Codex 的本机目录和表结构可能随版本变化。本工具不修改这些数据库。
+Codex 的本机目录和表结构可能随版本变化。应用只读查询这些数据库，会话管理操作由 Codex 执行。

@@ -44,4 +44,6 @@ bash package.sh
 python -X utf8 Windows/build.py --package
 ```
 
-`.github/workflows/platforms.yml` 会在推送、拉取请求和手动运行时分别执行上述检查。两个任务成功后可从同一次运行下载对应平台的 ZIP。工作流只生成构建产物，不向 Releases 发布。合并前核对两端结果，并在目标系统上检查浏览、快捷键、预览和清理确认框。
+`.github/workflows/platforms.yml` 在推送、拉取请求和手动运行时分别执行上述检查。Mac 任务在 Intel 运行器上测试，打包时编译并验证 Apple 芯片与 Intel 两种架构。两个任务成功后可从同一次运行下载对应平台的 ZIP。
+
+只有在原仓库推送 `v1.2` 标签且两个平台的检查都通过后，发布任务才会把同一次运行的两个 ZIP 和 SHA-256 校验值发布到 GitHub Releases。普通分支、拉取请求和手动测试都不会发布版本。
