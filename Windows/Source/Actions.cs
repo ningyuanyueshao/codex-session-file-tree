@@ -188,7 +188,7 @@ namespace SessionTree
         {
             var menu = new ContextMenu();
             Setting(menu, "显示空文件夹和未匹配的空目录", prefs.ShowEmpty, () => prefs.ShowEmpty = !prefs.ShowEmpty, false);
-            Setting(menu, "显示自动任务", !prefs.SkipAutomation, () => prefs.SkipAutomation = !prefs.SkipAutomation, false);
+            Setting(menu, "其他分类也显示定时任务", !prefs.SkipAutomation, () => prefs.SkipAutomation = !prefs.SkipAutomation, false);
             Setting(menu, "显示隐藏文件", prefs.Hidden, () => prefs.Hidden = !prefs.Hidden, true);
             Setting(menu, "扫描全部依赖（较慢）", prefs.Deep, () => prefs.Deep = !prefs.Deep, true);
             menu.Items.Add(new Separator());

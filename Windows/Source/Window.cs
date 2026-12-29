@@ -154,9 +154,10 @@ namespace SessionTree
                 });
                 if (next != null && !queued && location == loc)
                 {
-                    Accept(next);
+                    Accept(next, manual);
                     if (manual) Notify("已刷新 · " + next.Items.Values.Count(e => !e.Folder && !e.Missing).ToString("N0") + " 个文件");
                 }
+                else if (next == null && !queued && location == loc) QueueUsage(index, false);
             }
             catch (Exception ex) { Notify("读取目录失败 · " + ex.Message); }
             finally
@@ -172,7 +173,7 @@ namespace SessionTree
             }
         }
 
-        internal void Accept(Index next)
+        internal void Accept(Index next, bool manual = false)
         {
             if (prefs.Remember(next.Meta)) Save();
             if (!loaded)
@@ -186,7 +187,9 @@ namespace SessionTree
                 }
             }
             loaded = true;
+            var previous = index;
             index = next;
+            QueueUsage(previous, manual);
             Entry target;
             if (pending != null && index.Items.TryGetValue(pending, out target))
             {
@@ -199,6 +202,68 @@ namespace SessionTree
                 Rebuild();
             }
             Status();
+        }
+
+        readonly HashSet<string> usageQueue = new HashSet<string>(Paths.Compare);
+        bool measuring;
+
+        static bool SameSource(Entry a, Entry b)
+        {
+            return a.Root && b.Root && a.Session.Id == b.Session.Id && a.Session.Identity == b.Session.Identity &&
+                a.Session.Source == b.Session.Source && a.Session.Day == b.Session.Day;
+        }
+
+        void QueueUsage(Index previous, bool force)
+        {
+            foreach (var root in index.Roots)
+            {
+                Entry old;
+                if (previous.Items.TryGetValue(root.Id, out old) && SameSource(old, root))
+                {
+                    root.Usage = old.Usage;
+                    if (!force && old.Modified == root.Modified && old.Count == root.Count &&
+                        (old.Usage == null || DateTime.UtcNow - old.Usage.Measured < TimeSpan.FromMinutes(5))) continue;
+                }
+                usageQueue.Add(root.Id);
+            }
+            NextUsage();
+        }
+
+        // Serialize full walks and notify only the row and inspector that changed.
+        // A slow scan must not repopulate a replaced or reassigned session.
+        void NextUsage()
+        {
+            if (measuring) return;
+            while (usageQueue.Count != 0)
+            {
+                var selected = Item == null ? null : Item.Session.Root;
+                var key = selected != null && usageQueue.Contains(selected) ? selected : usageQueue.First();
+                usageQueue.Remove(key);
+                Entry root;
+                if (!index.Items.TryGetValue(key, out root) || !root.Root) continue;
+                var location = index.Locations;
+                measuring = true;
+                var dispatcher = Root.Dispatcher;
+                Task.Run(() => DiskUsage.Measure(location, root.Session)).ContinueWith(task => {
+                    var report = task.IsFaulted ? new DiskUsage { Partial = true, Measured = DateTime.UtcNow } : task.Result;
+                    dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => {
+                        measuring = false;
+                        Entry current;
+                        if (index.Items.TryGetValue(key, out current) && SameSource(current, root))
+                        {
+                            current.Usage = report;
+                            if (result != null)
+                            {
+                                var line = result.Rows.FirstOrDefault(row => row.Item == current);
+                                if (line != null) line.UsageChanged();
+                            }
+                            if (Item == current) Inspect(true);
+                        }
+                        NextUsage();
+                    }));
+                });
+                break;
+            }
         }
 
         void Status()
@@ -237,14 +302,15 @@ namespace SessionTree
             Inspect(same);
             Sidebar();
             bool tree = filter.Tree;
-            At<TextBlock>("Heading").Text = Rules.Scopes[filter.Scope];
+            At<TextBlock>("Heading").Text = ScopeLabel(filter.Scope);
             At<TextBlock>("Names").Text = tree ? "会话 / 文件名" : "文件名 / 来源会话";
             At<TextBlock>("Dates").Text = tree ? "日期" : "最后修改";
-            At<TextBlock>("Sizes").Text = tree ? "数量 / 大小" : "大小";
+            At<TextBlock>("Sizes").Text = tree ? "占用 / 大小" : "大小";
             At<StackPanel>("TreeCommands").Visibility = Show(tree);
             ButtonAt("Reveal").Visibility = Show(!tree && Item != null);
             At<TextBlock>("Total").Text = filter.Searching ? "匹配 " + next.Count + (tree ? " 个会话" : " 项")
                 : filter.Scope == "deleted" ? next.Count + " 个已删除会话"
+                : filter.Scope == "automation" ? next.Count + " 个定时任务会话"
                 : tree ? next.Count + " 个会话 · " + next.Counts["recent"].ToString("N0") + " 个文件" : next.Count.ToString("N0") + " 项";
             Empty();
         }
@@ -281,6 +347,10 @@ namespace SessionTree
             Sidebar();
         }
 
+        string ScopeLabel(string key)
+        {
+            return key == "tree" && prefs.SkipAutomation ? "普通会话" : Rules.Scopes[key];
+        }
         void Sidebar()
         {
             foreach (var key in Rules.Order)
@@ -292,7 +362,7 @@ namespace SessionTree
                 var ink = active ? "Accent" : "Ink";
                 var tint = active ? "Accent" : key == "starred" || (key == "deleted" && count != 0) ? "Orange" : "Muted";
                 var badge = Text(count.ToString("N0"), 11.5, active ? "Accent" : "Muted", active);
-                var label = Text(Rules.Scopes[key], 13.5, ink, active);
+                var label = Text(ScopeLabel(key), 13.5, ink, active);
                 label.Margin = new Thickness(10,0,3,0);
                 var panel = new DockPanel();
                 DockPanel.SetDock(badge, Dock.Right);
@@ -313,6 +383,7 @@ namespace SessionTree
             string title = "这里暂时没有文件", message = "会话中写入的新文件会自动出现。";
             if (filter.Searching) { title = "没有匹配项"; message = "试试会话标题、日期或文件名。依赖目录可以在设置中启用深度扫描。"; }
             else if (filter.Scope == "starred") { title = "还没有收藏"; message = "选中会话、文件夹或文件，点击详情中的星标即可收藏。"; }
+            else if (filter.Scope == "automation") { title = "暂无定时任务会话"; message = "Codex 标记为自动任务的非项目会话会出现在这里。"; }
             else if (deleted)
             {
                 title = index.Meta.Reliable ? "没有待清理的会话" : "暂时无法核对会话状态";
@@ -326,7 +397,7 @@ namespace SessionTree
             At<TextBlock>("EmptyTitle").Text = title;
             At<TextBlock>("EmptyText").Text = message;
             ButtonAt("EmptyAction").Visibility = Visibility.Visible;
-            ButtonAt("EmptyAction").Content = filter.Searching ? "清除搜索" : !filter.Tree || deleted ? "查看全部会话"
+            ButtonAt("EmptyAction").Content = filter.Searching ? "清除搜索" : filter.Scope != "tree" ? "查看" + ScopeLabel("tree")
                 : index.Error != null ? "选择 Codex 目录…" : !prefs.ShowEmpty ? "显示未匹配的空目录" : "重新扫描";
         }
 

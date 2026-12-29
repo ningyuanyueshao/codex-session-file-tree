@@ -1,7 +1,7 @@
 import Foundation
 
 enum Scope: String, CaseIterable, Hashable {
-    case tree = "全部会话", recent = "最近修改", outputs = "交付文件", outside = "外部文件", starred = "我的收藏", deleted = "已删除会话"
+    case tree = "全部会话", automation = "定时任务", recent = "最近修改", outputs = "交付文件", outside = "外部文件", starred = "我的收藏", deleted = "已删除会话"
     case code = "脚本与代码", docs = "文档", pictures = "图片", tables = "表格与数据", media = "音视频", archives = "压缩包", others = "其他文件"
     var filter: FileType? {
         switch self {
@@ -18,6 +18,7 @@ enum Scope: String, CaseIterable, Hashable {
     var icon: String {
         switch self {
         case .tree: return "folder"
+        case .automation: return "clock.arrow.2.circlepath"
         case .recent: return "clock"
         case .outside: return "arrow.up.right.square"
         case .outputs: return "tray.full"
@@ -50,7 +51,10 @@ struct Filter {
     var collapsedHits = Set<String>()
     var words: [String] { text.lowercased().split(whereSeparator: { $0.isWhitespace }).map(String.init) }
     var filtering: Bool { !words.isEmpty }
-    var showTree: Bool { scope == .tree || scope == .deleted }
+    var showTree: Bool { scope == .tree || scope == .automation || scope == .deleted }
+    func label(_ item: Scope) -> String {
+        item == .tree && !showAutomation ? "普通会话" : item.rawValue
+    }
     // A matched conversation is a first-class row, even before its first file.
     private func visible(_ e:Entry,_ index:Index) -> Bool {
         if showEmpty || !e.directory || e.isLinked || e.lazyFolder || e.unreadable || e.count > 0 { return true }
@@ -65,7 +69,11 @@ struct Filter {
         let terms = words
         let roots = index.roots.filter { path in
             let session = index.sessions[path]
-            return (showAutomation || session?.automation != true) && (scope != .deleted || session?.deleted == true)
+            switch scope {
+            case .automation: return session?.automation == true
+            case .deleted: return session?.deleted == true
+            default: return showAutomation || session?.automation != true
+            }
         }
         func matches(_ e: Entry) -> Bool {
             if terms.isEmpty { return true }
@@ -121,10 +129,12 @@ struct Filter {
         let typeScopes = Dictionary(uniqueKeysWithValues: Scope.allCases.compactMap { item in item.filter.map{ ($0,item) } })
         var all = [Scope:Int]()
         for e in index.entries.values {
-            if !showAutomation && index.sessions[e.root]?.automation == true { continue }
+            let scheduled = index.sessions[e.root]?.automation == true
+            if e.isRoot && scheduled && visible(e,index) { all[.automation,default:0] += 1 }
+            if e.isRoot && index.sessions[e.id]?.deleted == true { all[.deleted,default:0] += 1 }
+            if !showAutomation && scheduled { continue }
             if favorites.contains(e.id) { all[.starred,default:0] += 1 }
             if e.isLinked { all[.outside,default:0] += 1 }
-            if e.isRoot && index.sessions[e.id]?.deleted == true { all[.deleted,default:0] += 1 }
             if e.isRoot && visible(e,index) { all[.tree,default:0] += 1 }
             guard !e.directory && !e.missing else { continue }
             all[.recent,default:0] += 1

@@ -12,12 +12,16 @@
 | --- | --- | --- |
 | 路径、SQLite、会话与归档 | Sessions.swift | Locations.cs、Database.cs、Sessions.cs、SessionHints.cs |
 | 扫描、分类、搜索 | Index.swift、Browse.swift | Index.cs、Browse.cs |
+| 定时任务筛选与导航 | Browse.swift、Sidebar.swift、Library.swift | Browse.cs、Window.cs、Navigation.cs |
+| 磁盘占用、最大文件、后台刷新 | Storage.swift、Library.swift、Tree.swift、Inspector.swift | Storage.cs、Window.cs、Row.cs、Inspector.cs |
 | 工具记录与关联 | Writes.swift、Library.swift | History.cs、Writes.cs、Actions.cs |
 | 目录校验、清理与确认 | Cleanup.swift、CleanupReview.swift | Cleanup.cs、CleanupReview.cs、RecycleBin.cs |
 | 窗口、侧栏、树和详情 | Window.swift、Sidebar.swift、Tree.swift、Inspector.swift、Style.swift | Window.cs、Navigation.cs、Row.cs、Inspector.cs、Icons.cs 和 Windows/Main.xaml |
 | 预览、定位和打开 | Preview.swift、Library.swift | Preview.cs、Actions.cs |
 
 ## 验证和打包
+
+定时任务依据两端会话读取器已有的 automation 标记筛选。磁盘统计在 Mac 上读取文件的已分配块，在 Windows 上按文件句柄查询分配大小。两端用相同的模拟目录验证隐藏文件、未展开目录、硬链接去重、附件归属、空会话与前五名排序。文件系统的分配单位不同，测试对比文件大小和排序，分别检查占用结果。
 
 Windows 的清理调用采用 [IFileOperation 的回收标志](https://learn.microsoft.com/zh-cn/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifileoperation-setoperationflags)，并在 [PreDeleteItem](https://learn.microsoft.com/zh-cn/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifileoperationprogresssink-predeleteitem) 检查[传输标志](https://learn.microsoft.com/zh-cn/windows/win32/api/shobjidl_core/ne-shobjidl_core-_transfer_source_flags)。若没有回收标志，回调会中止操作。
 

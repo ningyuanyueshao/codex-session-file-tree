@@ -62,7 +62,8 @@ namespace SessionTree
             search.Text = "";
             updatingSearch = false;
             filter.Search = "";
-            filter.Scope = "tree";
+            if (!filter.Tree || !filter.Accepts(e.Session, prefs))
+                filter.Scope = e.Session.Automation && prefs.SkipAutomation ? "automation" : "tree";
             filter.Collapsed.Clear();
             for (var parent = e.Parent; parent != null; parent = parent.Parent) filter.Expanded.Add(parent.Id);
             if (e.Folder && !e.Visible(false)) prefs.ShowEmpty = true;

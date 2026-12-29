@@ -107,6 +107,13 @@ namespace SessionTree
                 Checks.Check(Item.Root, "navigate to parent");
             });
             first.Session.Name = original;
+            prefs.SkipAutomation = true;
+            Go("automation");
+            Checks.Check(result.Count == 1 && result.Counts["tree"] == 12 && result.Counts["automation"] == 1, "automation sidebar");
+            Reveal(Item, true);
+            Checks.Check(filter.Scope == "automation" && result.Rows.Count > 1, "expand scheduled session");
+            Checks.Capture(Root, dest, "automation");
+            prefs.SkipAutomation = false;
             Reveal(script, false);
             Checks.Check(Item.Id == script.Id && filter.Scope == "tree", "reveal");
             Checks.Capture(Root, dest, "script");

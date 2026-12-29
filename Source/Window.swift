@@ -48,7 +48,7 @@ struct MainWindow: View {
     }
     var toolbar: some View {
         HStack(spacing:10) {
-            Text(model.scope.rawValue).font(.system(size:20,weight:.semibold)).lineLimit(1)
+            Text(model.filter.label(model.scope)).font(.system(size:20,weight:.semibold)).lineLimit(1)
             Spacer(minLength:8)
             HStack(spacing:7) {
                 Image(systemName:"magnifyingglass").font(.system(size:14)).foregroundStyle(.secondary)
@@ -74,7 +74,7 @@ struct MainWindow: View {
         Menu {
             Section("浏览") {
                 Toggle("显示空文件夹和未匹配的空目录",isOn:Binding(get:{model.filter.showEmpty},set:{_ in model.changeEmpty()}))
-                Toggle("显示自动任务",isOn:Binding(get:{model.filter.showAutomation},set:{_ in model.changeAuto()}))
+                Toggle("其他分类也显示定时任务",isOn:Binding(get:{model.filter.showAutomation},set:{_ in model.changeAuto()}))
                 Toggle("显示隐藏文件",isOn:Binding(get:{model.options.includeHidden},set:{_ in model.changeHidden()}))
                 Toggle("扫描全部依赖（较慢）",isOn:Binding(get:{model.options.includeAll},set:{_ in model.changeDeep()}))
             }

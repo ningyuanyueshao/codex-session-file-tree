@@ -54,6 +54,7 @@ namespace SessionTree
     {
         static readonly Dictionary<string, string> Shapes = new Dictionary<string, string> {
             {"tree", "M2 8V6Q2 4 4 4H9L12 6H20Q22 6 22 8V18Q22 20 20 20H4Q2 20 2 18Z M2 9H22"},
+            {"automation", "M3 10A9 9 0 1 1 4 17 M3 4V10H9 M12 7V12L16 14"},
             {"recent", "M12 2A10 10 0 1 0 12.01 2 M12 5V12H6"},
             {"outputs", "M2 11L6 5Q6.4 4 8 4H16Q17.6 4 18 5L22 11V18Q22 20 20 20H4Q2 20 2 18Z M2 11H9L10.5 14H13.5L15 11H22 M8 8H16"},
             {"outside", "M13 5H5Q3 5 3 7V19Q3 21 5 21H17Q19 21 19 19V11 M9 15L21 3 M14 3H21V10"},

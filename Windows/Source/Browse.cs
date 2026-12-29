@@ -9,7 +9,13 @@ namespace SessionTree
         public string Scope = "tree", Search = "";
         public HashSet<string> Expanded = new HashSet<string>(Paths.Compare);
         public HashSet<string> Collapsed = new HashSet<string>(Paths.Compare);
-        public bool Tree { get { return Scope == "tree" || Scope == "deleted"; } }
+        public bool Tree { get { return Scope == "tree" || Scope == "automation" || Scope == "deleted"; } }
+        public bool Accepts(Session session, Preferences prefs)
+        {
+            if (Scope == "automation") return session.Automation;
+            if (Scope == "deleted") return session.Deleted;
+            return !prefs.SkipAutomation || !session.Automation;
+        }
         public bool Searching { get { return !String.IsNullOrWhiteSpace(Search); } }
         public Filter Snapshot()
         {
@@ -32,20 +38,24 @@ namespace SessionTree
             var selected = new List<Entry>();
             foreach (var e in index.Items.Values)
             {
-                if (prefs.SkipAutomation && e.Session.Automation) continue;
                 bool starred = stars.Contains(e.Id);
-                if (starred) Counts["starred"]++;
-                if (e.Linked) Counts["outside"]++;
+                if (e.Root && e.Session.Automation && e.Visible(prefs.ShowEmpty)) Counts["automation"]++;
                 if (e.Root && e.Session.Deleted) Counts["deleted"]++;
-                if (e.Root && e.Visible(prefs.ShowEmpty)) Counts["tree"]++;
                 bool file = !e.Folder && !e.Missing;
-                if (file)
+                if (!prefs.SkipAutomation || !e.Session.Automation)
                 {
-                    Counts["recent"]++;
-                    if (e.Output) Counts["outputs"]++;
-                    foreach (var pair in Rules.Types) if (pair.Value == e.Kind) Counts[pair.Key]++;
+                    if (starred) Counts["starred"]++;
+                    if (e.Linked) Counts["outside"]++;
+                    if (e.Root && e.Visible(prefs.ShowEmpty)) Counts["tree"]++;
+                    if (file)
+                    {
+                        Counts["recent"]++;
+                        if (e.Output) Counts["outputs"]++;
+                        foreach (var pair in Rules.Types) if (pair.Value == e.Kind) Counts[pair.Key]++;
+                    }
                 }
                 if (view.Tree && !view.Searching) continue;
+                if (!view.Accepts(e.Session, prefs)) continue;
                 if (!view.Tree)
                 {
                     bool keep;
@@ -75,7 +85,7 @@ namespace SessionTree
             {
                 foreach (var root in index.Roots)
                 {
-                    if (prefs.SkipAutomation && root.Session.Automation || view.Scope == "deleted" && !root.Session.Deleted) continue;
+                    if (!view.Accepts(root.Session, prefs)) continue;
                     Append(root, 0, prefs, view, hits, stars);
                 }
             }

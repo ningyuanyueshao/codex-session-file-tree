@@ -60,6 +60,13 @@ namespace SessionTree
             string title = phase == "multi-initial" ? "同名" : phase == "multi-renamed" ? "首次改名" : "再次改名";
             Check(second.Title == title && first.Title == "同名" && first.Session.Id != second.Session.Id, "names by UUID");
             Check(index.Items[key].Session.Id == second.Session.Id && index.Items[key].Session.Name == title, "same file after rename");
+            var usage = DiskUsage.Measure(index.Locations, first.Session);
+            Check(!usage.Partial && usage.Files == 7 && usage.Logical == 30035 && usage.Allocated > 0, "disk total and hard links");
+            Check(usage.Largest.Select(f => f.Bytes).SequenceEqual(new long[] {12000,6000,5000,4000,3000}), "five largest files");
+            Check(DiskUsage.Measure(index.Locations, second.Session).Logical == 6, "other root");
+            Check(DiskUsage.Measure(index.Locations, index.Roots.Single(r => r.Session.LinkOnly).Session).Logical == 6, "attachment only");
+            var empty = DiskUsage.Measure(index.Locations, index.Roots.Single(r => r.Title == "空会话").Session);
+            Check(empty.Allocated == 0 && !empty.Partial && empty.Largest.Count == 0, "empty session usage");
             var matches = new Results(index, prefs, new Filter { Search = title + " kept.txt" });
             Check(matches.Count == 1 && matches.Rows.Last().Item.Id == key, "search new title and file");
             Check(all.Rows.Single(r => r.Title == "空会话").Item.Count == 0, "empty on first launch");
@@ -141,6 +148,9 @@ namespace SessionTree
             Check(session.Name == "整理访谈记录与自动化脚本" && !String.IsNullOrEmpty(session.Identity), "title + identity");
             Check(!index.Items.ContainsKey(work + @"\.hidden.py") && index.Items[work + @"\cache"].Lazy, "hidden and lazy");
             Check(index.Items[work + @"\alias"].Alias && !index.Items[work + @"\alias"].Folder, "junction");
+            var report = DiskUsage.Measure(index.Locations, session);
+            Check(!report.Partial && report.Files == 7 && report.Largest.Count == 5 &&
+                report.Largest.All(f => Paths.Within(f.Path, root)), "exclude junctions and external files");
             Check(index.Items.Values.Any(e => e.Area == "image" && !e.Folder), "generated images");
             var links = index.Items.Values.Where(e => e.Linked).ToArray();
             Check(links.Length == 2 && links.Any(e => e.Missing && e.Origin == "文件变更记录")

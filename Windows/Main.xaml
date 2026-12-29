@@ -87,7 +87,7 @@
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
           <ColumnDefinition/><ColumnDefinition Width="Auto"/>
-          <ColumnDefinition Width="78"/><ColumnDefinition Width="96"/>
+          <ColumnDefinition Width="86"/><ColumnDefinition Width="96"/>
         </Grid.ColumnDefinitions>
         <Grid Width="{Binding Indent}">
           <Image Source="{Binding Chevron}" Width="15" Height="15" HorizontalAlignment="Right" Margin="0,0,3,0"/>
@@ -126,7 +126,7 @@
             </Style>
           </Button.Style>
         </Button>
-        <TextBlock Grid.Column="4" Text="{Binding Amount}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="11.5"/>
+        <TextBlock Grid.Column="4" Text="{Binding Amount}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right" FontSize="11.5"/>
         <TextBlock Grid.Column="5" Text="{Binding Date}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="11.5"/>
       </Grid>
     </DataTemplate>
@@ -201,7 +201,7 @@
         <Border Height="36" DockPanel.Dock="Top" BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Margin="13,0" Padding="11,0">
           <DockPanel VerticalAlignment="Center" TextElement.Foreground="{DynamicResource Muted}" TextElement.FontSize="12" TextElement.FontWeight="Medium">
             <TextBlock x:Name="Dates" DockPanel.Dock="Right" TextAlignment="Right" Width="96" Text="日期"/>
-            <TextBlock x:Name="Sizes" DockPanel.Dock="Right" TextAlignment="Right" Width="80" Text="数量 / 大小"/>
+            <TextBlock x:Name="Sizes" DockPanel.Dock="Right" TextAlignment="Right" Width="86" Text="占用 / 大小" ToolTip="会话显示专属目录的磁盘占用与文件数，单个文件显示文件大小"/>
             <TextBlock x:Name="Names" Text="会话 / 文件名"/>
           </DockPanel>
         </Border>

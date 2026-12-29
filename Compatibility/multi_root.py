@@ -16,6 +16,9 @@ assert build.is_relative_to(repo) and exe.is_relative_to(build)
 
 
 def run(sandbox):
+    def tid(n):
+        return str(uuid.uuid5(uuid.NAMESPACE_DNS, 'session-tree.roots.' + str(n)))
+
     home = sandbox / 'Build' / 'fixture'
     codex = home / '.codex'
     codex.mkdir(parents=True)
@@ -32,14 +35,24 @@ def run(sandbox):
         for name in ['outputs', 'work']:
             (directory / name).mkdir(parents=True)
     (a / 'outputs' / 'original.txt').write_text('first')
+    # One session spans a deferred folder, hidden files and two attachment roots.
+    # The duplicate hard link counts once. No external workspace is part of it.
+    cache = a / 'work' / 'cache'
+    cache.mkdir()
+    (cache / 'big.dat').write_bytes(b'x' * 12000)
+    os.link(cache / 'big.dat', cache / 'copy.dat')
+    (cache / 'little.txt').write_bytes(b'x' * 30)
+    (a / 'work' / '.hidden').write_bytes(b'x' * 4000)
+    (a / 'outputs' / 'hello.txt').write_bytes(b'x' * 3000)
+    for folder, size in [(codex / 'generated_images' / tid(0), 6000),
+                         (codex / 'visualizations' / day.replace('-', '/') / tid(0), 5000)]:
+        folder.mkdir(parents=True)
+        (folder / 'item.bin').write_bytes(b'x' * size)
     (b / 'outputs' / 'kept.txt').write_text('second')
     (paired / 'work' / 'paired.md').write_text('known output hint')
     (internal / 'work' / 'excluded.txt').write_text('review only')
     legacy.mkdir()
     (legacy / 'excluded.txt').write_text('never scan the legacy cwd')
-
-    def tid(n):
-        return str(uuid.uuid5(uuid.NAMESPACE_DNS, 'session-tree.roots.' + str(n)))
 
     def stamp(year):
         return int(datetime(year, 6, 25, 12, tzinfo=timezone.utc).timestamp())

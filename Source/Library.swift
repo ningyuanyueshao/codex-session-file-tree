@@ -5,6 +5,10 @@ import UniformTypeIdentifiers
 @MainActor
 final class Library: ObservableObject {
     @Published private(set) var index = Index()
+    @Published private(set) var usage = [String:DiskUsage]()
+    private var sources = [String:StorageSource]()
+    private var waitingForUsage = Set<String>()
+    private var measuring = false
     @Published private(set) var lines = [BrowseLine]()
     @Published private(set) var badges = [Scope:Int]()
     @Published private(set) var count = 0
@@ -29,6 +33,7 @@ final class Library: ObservableObject {
     private var searchTask: Task<Void,Never>?
     private let cache = HistoryCache()
     private var scheduled = false
+    private var scheduledManual = false
     var pendingSelect: String?
     private var viewGeneration = 0
     private let defaults: UserDefaults
@@ -59,7 +64,11 @@ final class Library: ObservableObject {
 
     func refresh(manual: Bool = false, queue: Bool = false) {
         guard !moving && review == nil else { return }
-        if loading { scheduled = scheduled || queue; return }
+        if loading {
+            scheduled = scheduled || queue || manual
+            scheduledManual = scheduledManual || manual
+            return
+        }
         loading = true
         let config = options
         let location = loc, history = cache, known = remembered
@@ -71,8 +80,9 @@ final class Library: ObservableObject {
             if config == self.options { accept(newIndex,manual:manual) }
             loading = false
             if scheduled || config != self.options {
-                scheduled = false
-                refresh()
+                let force = scheduledManual
+                scheduled = false; scheduledManual = false
+                refresh(manual:force)
             }
         }
     }
@@ -90,6 +100,7 @@ final class Library: ObservableObject {
         let added = Set(newIndex.cleanup.keys).subtracting(index.cleanup.keys).count
         if added > 0 { notify("有 \(added) 个已删除会话仍有文件，可在左侧查看") }
         else if manual { notify("已刷新 · \(newIndex.fileCount.formatted()) 个文件") }
+        scheduleUsage(newIndex, force:manual)
         if !first && pendingSelect == nil && index.bases == newIndex.bases && index.cleanup == newIndex.cleanup && index.statusReliable == newIndex.statusReliable && index.hasHistory == newIndex.hasHistory && index.sessions == newIndex.sessions && index.entries == newIndex.entries && index.error == newIndex.error && index.hasDB == newIndex.hasDB && index.truncated == newIndex.truncated && index.inaccessible == newIndex.inaccessible { return }
         index = newIndex
         if first, let path = index.roots.first(where:{ index.entries[$0]?.count ?? 0 > 0 && (filter.showAutomation || index.sessions[$0]?.automation != true) }) {
@@ -103,6 +114,43 @@ final class Library: ObservableObject {
         }
         pendingSelect = nil
         rebuild(totals:true)
+    }
+    // Scanning caches and dependencies is much more expensive than refreshing
+    // the tree. Queue only changed roots, with a periodic check for hidden edits.
+    private func scheduleUsage(_ next: Index, force: Bool) {
+        var location = loc
+        location.extraBases.formUnion(next.bases.dropFirst())
+        var inputs = [String:StorageSource]()
+        for (key, session) in next.sessions {
+            let source = StorageSource(session,location)
+            inputs[key] = source
+            if force || sources[key] != source || next.entries[key] != index.entries[key] ||
+                (usage[key]?.measured.timeIntervalSinceNow ?? 0) < -300 {
+                waitingForUsage.insert(key)
+            }
+        }
+        if inputs != sources {
+            usage = usage.filter { inputs[$0.key] == $0.value.source }
+            waitingForUsage.formIntersection(inputs.keys)
+            sources = inputs
+        }
+        guard !measuring, !waitingForUsage.isEmpty else { return }
+        measuring = true
+        Task {
+            while !waitingForUsage.isEmpty {
+                let root = current?.root
+                let key = root.flatMap { waitingForUsage.contains($0) ? $0 : nil } ?? waitingForUsage.first!
+                waitingForUsage.remove(key)
+                guard let source = sources[key] else { continue }
+                let result = await Task.detached(priority:.utility) { DiskUsage.measure(source) }.value
+                if sources[key] == source { usage[key] = result }
+            }
+            measuring = false
+        }
+    }
+    func locate(_ file: LargeFile) {
+        guard FileManager.default.fileExists(atPath:file.path) else { missing(); return }
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath:file.path)])
     }
     private func scheduleSearch() {
         searchTask?.cancel()
@@ -164,7 +212,11 @@ final class Library: ObservableObject {
     func reveal(_ item: Entry, expand: Bool = false) {
         search = ""
         searchTask?.cancel()
-        scope = .tree; filter.scope = .tree; filter.text = ""; filter.collapsedHits = []
+        let session = index.sessions[item.root]
+        if scope != .deleted || session?.deleted != true {
+            scope = session?.automation == true && (scope == .automation || !filter.showAutomation) ? .automation : .tree
+        }
+        filter.scope = scope; filter.text = ""; filter.collapsedHits = []
         filter.expanded.formUnion(index.ancestors(of:item.id))
         if expand && item.directory {
             filter.expanded.insert(item.id)

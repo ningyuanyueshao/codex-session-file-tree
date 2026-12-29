@@ -40,7 +40,7 @@ def rules():
             if ext in suffixes:
                 raise ValueError('Duplicate extension: ' + ext)
             suffixes[ext] = kind
-    if (set(scopes) - set(filters) != {'tree', 'recent', 'outputs', 'outside', 'starred', 'deleted'}
+    if (set(scopes) - set(filters) != {'tree', 'automation', 'recent', 'outputs', 'outside', 'starred', 'deleted'}
             or set(filters.values()) != set(kinds) or set(suffixes.values()) | {'other'} != set(kinds)
             or len(suffixes) != len(re.findall(r'"\w+"', extract(r'switch .*?lowercased\(\).*?\{(.*?)default:', index)))
             or set(areas) != {'outside', 'session', 'outputs', 'work', 'image', 'visualization', 'other'}):

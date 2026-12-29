@@ -1,6 +1,16 @@
 import SwiftUI
 import AppKit
 
+enum StorageText {
+    static func bytes(_ size:Int64) -> String {
+        if size < 1000 { return "\(size) B" }
+        return ByteCountFormatter.string(fromByteCount:size, countStyle:.decimal)
+    }
+    static func total(_ usage:DiskUsage) -> String {
+        (usage.partial ? "≥ " : "") + bytes(usage.allocated)
+    }
+}
+
 extension Color {
     static let ink = Color(nsColor:.labelColor)
     static let secondaryInk = Color(nsColor:.secondaryLabelColor)

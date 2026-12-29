@@ -11,6 +11,7 @@ namespace SessionTree
     {
         public string Path, Id, Name, Area, Origin, Kind, Ext;
         public Session Session;
+        public DiskUsage Usage;
         public Entry Parent;
         public readonly List<Entry> Children = new List<Entry>();
         public bool Folder, Alias, Lazy, Unreadable, Missing;

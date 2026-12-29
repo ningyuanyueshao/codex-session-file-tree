@@ -42,6 +42,7 @@ struct Inspector: View {
                 }
                 if session?.deleted == true { deletionNotice }
                 if !e.missing { buttons }
+                if e.isRoot { storage }
                 if e.directory && (!e.missing || e.isRoot) && !e.unreadable { children }
                 Divider()
                 if let session {
@@ -76,6 +77,47 @@ struct Inspector: View {
             }.padding(.horizontal,19).padding(.top,10).padding(.bottom,24).frame(maxWidth:.infinity,alignment:.leading)
         }.frame(width:294).background(Color.panel.opacity(0.46))
     }
+    var storage: some View {
+        VStack(alignment:.leading,spacing:9) {
+            HStack(spacing:6) {
+                Image(systemName:"internaldrive").foregroundStyle(Color.action)
+                Text("磁盘占用").font(.system(size:12,weight:.semibold))
+                Spacer()
+                if let report = model.usage[e.root] {
+                    Text(StorageText.total(report)).monospacedDigit().font(.system(size:15,weight:.semibold))
+                        .help("\(report.allocated.formatted()) 字节")
+                } else { small("统计中…") }
+            }
+            if let report = model.usage[e.root] {
+                Text("\(report.files.formatted()) 个文件 · 文件大小合计 "+StorageText.bytes(report.logical))
+                    .font(.system(size:11.5)).foregroundStyle(.secondary)
+                if report.partial {
+                    Text("部分内容无法读取，仅显示已统计的占用和文件。")
+                        .font(.system(size:11.5)).foregroundStyle(.orange).fixedSize(horizontal:false,vertical:true)
+                }
+                if !report.largest.isEmpty {
+                    Divider()
+                    small("最大文件 · 前 \(report.largest.count) 项")
+                    ForEach(Array(report.largest.enumerated()),id:\.element.path) { rank,file in
+                        Button { model.locate(file) } label: {
+                            HStack(spacing:6) {
+                                Text("\(rank+1)").font(.system(size:10.5,weight:.medium)).foregroundStyle(Color.action)
+                                    .frame(width:15,height:16).background(Color.action.opacity(0.085),in:RoundedRectangle(cornerRadius:4))
+                                Text(file.name).font(.system(size:12)).lineLimit(1).truncationMode(.middle)
+                                Spacer(minLength:2)
+                                Text(StorageText.bytes(file.bytes)).font(.system(size:11.5)).foregroundStyle(.secondary)
+                                    .monospacedDigit().fixedSize()
+                            }.frame(height:20).contentShape(Rectangle())
+                        }.buttonStyle(.plain).help("在 Finder 中定位 · \(file.bytes.formatted()) 字节\n"+file.path)
+                         .accessibilityHint("在 Finder 中定位文件")
+                    }
+                }
+            }
+            Text("含隐藏文件和依赖，不含外部关联文件")
+                .font(.system(size:10.5)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+        }.padding(11).frame(maxWidth:.infinity,alignment:.leading)
+            .background(Color.primary.opacity(0.035),in:RoundedRectangle(cornerRadius:9))
+    }
     @ViewBuilder var deletionNotice: some View {
         VStack(alignment:.leading,spacing:8) {
             Label("会话已删除",systemImage:"bubble.left.and.exclamationmark.bubble.right")
@@ -101,7 +143,7 @@ struct Inspector: View {
             .background(Color.orange.opacity(0.075),in:RoundedRectangle(cornerRadius:8))
     }
     var caption: String {
-        if e.isRoot { return (session?.automation == true ? "自动任务" : "非项目会话")+" · "+e.count.formatted()+" 个文件" }
+        if e.isRoot { return (session?.automation == true ? "定时任务" : "非项目会话")+" · 已载入 "+e.count.formatted()+" 个文件" }
         if e.directory { return e.lazyFolder ? "文件夹 · 展开后加载" : "文件夹 · \(e.count.formatted()) 个文件" }
         if e.missing { return "外部文件 · 未找到" }
         return e.description+(e.byteLabel == "—" ? "" : " · "+e.byteLabel)

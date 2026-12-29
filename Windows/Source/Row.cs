@@ -1,10 +1,11 @@
 using System;
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Media;
 
 namespace SessionTree
 {
-    sealed partial class Row
+    sealed partial class Row : INotifyPropertyChanged
     {
         public string Title { get { return Item.Title; } }
         public string Hint { get { return Item.Title + "\n" + Item.Path; } }
@@ -48,7 +49,7 @@ namespace SessionTree
                 if (Level < 0) return Item.Root ? s.Day : s.Name + "  /  " + Item.Relative;
                 if (Item.Linked) return "外部 · " + Item.Path;
                 if (Item.Root && s.Deleted) return Item.Missing ? "原会话目录已不在 · 仍有其他文件" : s.Folder;
-                return Item.Root && s.Automation ? "自动任务 · " + s.Folder : "";
+                return Item.Root && s.Automation ? "定时任务 · " + s.Folder : "";
             }
         }
         public string Date
@@ -63,7 +64,26 @@ namespace SessionTree
                 return d.ToString(d.Year == DateTime.Today.Year ? "MM-dd HH:mm" : "yyyy-MM-dd");
             }
         }
-        public string Amount { get { return Label(Item); } }
+        public event PropertyChangedEventHandler PropertyChanged;
+        public void UsageChanged()
+        {
+            var notify = PropertyChanged;
+            if (notify != null) notify(this, new PropertyChangedEventArgs("Amount"));
+        }
+        public string Amount
+        {
+            get
+            {
+                if (!Item.Root) return Label(Item);
+                var usage = Item.Usage;
+                return usage == null ? "统计中…\n" + Label(Item)
+                    : Total(usage) + "\n" + usage.Files.ToString("N0") + " 个文件";
+            }
+        }
+        public static string Total(DiskUsage usage)
+        {
+            return (usage.Partial ? "≥ " : "") + Bytes(usage.Allocated);
+        }
         public static string Label(Entry e)
         {
             if (!e.Root && e.Missing) return "未找到";
@@ -71,7 +91,11 @@ namespace SessionTree
             if (e.Lazy) return "按需载入";
             if (e.Folder) return e.Count.ToString("N0") + " 个文件";
             if (e.Alias) return "—";
-            double size = e.Size;
+            return Bytes(e.Size);
+        }
+        public static string Bytes(long bytes)
+        {
+            double size = bytes;
             string[] units = { "B", "KB", "MB", "GB", "TB", "PB" };
             int n = 0;
             while (size >= 1000 && n < units.Length - 1) { n++; size /= 1000; }

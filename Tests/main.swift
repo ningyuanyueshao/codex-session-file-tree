@@ -16,6 +16,11 @@ func test() {
     let writes = index.entries.values.filter(\.isLinked)
     print("external",writes.map { ($0.name,$0.missing,$0.origin!.rawValue) })
     precondition(writes.count == 2 && writes.contains{ $0.missing && $0.origin == .changed } && writes.contains{ !$0.missing && $0.origin == .inferred })
+    var workspaceOnly = index.sessions[session]!
+    workspaceOnly.threadID = nil
+    let usage = DiskUsage.measure(StorageSource(workspaceOnly,locations))
+    precondition(!usage.partial && usage.files == 7 && usage.largest.count == 5)
+    precondition(usage.largest.first?.name == "clean_notes.py" && usage.largest.allSatisfy { $0.path.hasPrefix(session+"/") })
     var f = Filter()
     precondition(f.browse(index).1 == 13)
     f.showAutomation = false
@@ -48,12 +53,16 @@ func test() {
         ("echo hi >/dev/null 2>&1",[])]
     for (c,expected) in examples { precondition(parser.destinations(c,cwd:session) == expected,c) }
     print("PASS fixture, title, fallback, duplicate names, external detection, lazy folders, symlinks, filters, manual links, script parsing")
-    let deleted = verifyDeletion(loc:locations,index:index)
-    if CommandLine.arguments.count < 3 { return }
+    if CommandLine.arguments.count < 3 {
+        _ = verifyDeletion(loc:locations,index:index)
+        return
+    }
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     app.finishLaunching()
-    let defaults = UserDefaults(suiteName:"local.SessionTree.Scratch."+UUID().uuidString)!
+    let suite = "local.SessionTree.Scratch."+UUID().uuidString
+    let defaults = UserDefaults(suiteName:suite)!
+    defer { defaults.removePersistentDomain(forName:suite) }
     let model = Library(locations,storage:defaults)
     model.accept(index)
     let controller = WindowController(model:model)
@@ -75,6 +84,16 @@ func test() {
         try! data.write(to:dest.appendingPathComponent(label+".png"))
     }
     capture("home")
+    precondition(model.usage[session]?.logical == DiskUsage.measure(StorageSource(index.sessions[session]!, locations)).logical)
+    model.changeAuto()
+    model.go(.automation)
+    precondition(model.count == 1 && model.badges[.automation] == 1 && model.badges[.tree] == 12)
+    let scheduled = model.current!
+    model.reveal(scheduled,expand:true)
+    precondition(model.scope == .automation && model.lines.count > 1)
+    capture("automation")
+    model.changeAuto()
+    model.go(.tree)
     model.reveal(index.entries[work+"/clean_notes.py"]!)
     capture("script")
     model.go(.outside)
@@ -88,7 +107,8 @@ func test() {
     pump(0.25)
     window.setContentSize(NSSize(width:1190,height:758))
     window.appearance = NSAppearance(named:.aqua)
-    model.accept(deleted)
+    let deleted = verifyDeletion(loc:locations,index:index)
+    model.accept(deleted,manual:true)
     model.go(.deleted)
     model.expandRoots()
     model.selected = session

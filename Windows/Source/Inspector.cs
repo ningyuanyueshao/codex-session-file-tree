@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -93,9 +94,9 @@ namespace SessionTree
             }
             var labels = new StackPanel();
             labels.Children.Add(Paragraph(e.Title, e.Root ? 17 : 15.5, "Ink", true));
-            var caption = e.Root ? (s.Automation ? "自动任务" : "非项目会话") : e.Folder ? "文件夹" :
+            var caption = e.Root ? (s.Automation ? "定时任务" : "非项目会话") : e.Folder ? "文件夹" :
                 e.Alias ? "目录联接或符号链接" : e.Linked && e.Missing ? "外部文件" : e.Ext.Length == 0 ? "文件" : e.Ext.ToUpperInvariant() + " 文件";
-            var small = Text(caption + (e.Alias ? "" : " · " + Row.Label(e)), 11.5, "Muted");
+            var small = Text(caption + (e.Alias ? "" : (e.Root ? " · 已载入 " : " · ") + Row.Label(e)), 11.5, "Muted");
             small.Margin = new Thickness(0,2,0,0);
             labels.Children.Add(small);
             heading.Children.Add(labels);
@@ -115,6 +116,7 @@ namespace SessionTree
                     Add(Pair(locate, open));
                 }
             }
+            if (e.Root) StoragePanel(e.Usage);
             if (e.Folder) Children(e);
             Divider();
             if (!e.Root)
@@ -147,6 +149,49 @@ namespace SessionTree
             link.HorizontalAlignment = HorizontalAlignment.Left;
             Add(link);
             if (e.Linked) Add(Btn(Text("取消关联，保留原件", 12, "Muted"), () => Unlink(e)), 10);
+        }
+
+        void StoragePanel(DiskUsage report)
+        {
+            var content = new StackPanel();
+            var amount = Text(report == null ? "统计中…" : Row.Total(report), 15, "Ink", true);
+            if (report != null) amount.ToolTip = report.Allocated.ToString("N0") + " 字节";
+            content.Children.Add(Pair(Text("磁盘占用", 12.5, "Ink", true), amount));
+            if (report != null)
+            {
+                var total = Text(report.Files.ToString("N0") + " 个文件 · 文件大小合计 " + Row.Bytes(report.Logical), 11.5, "Muted");
+                total.Margin = new Thickness(0,6,0,2);
+                content.Children.Add(total);
+                if (report.Partial) content.Children.Add(Paragraph("部分内容无法读取，仅显示已统计的占用和文件。", 11.5, "Orange"));
+                if (report.Largest.Count > 0)
+                {
+                    content.Children.Add(new Border { Height = 1, Background = Palette.Get("Divider"), Margin = new Thickness(0,7,0,8) });
+                    content.Children.Add(Text("最大文件 · 前 " + report.Largest.Count + " 项", 11.5, "Muted", true));
+                    int rank = 0;
+                    foreach (var file in report.Largest)
+                    {
+                        var size = Text(Row.Bytes(file.Bytes), 11.5, "Muted");
+                        size.Margin = new Thickness(5,0,0,0);
+                        var label = new DockPanel();
+                        var number = Text((++rank).ToString(), 11.5, "Accent", true);
+                        number.Width = 18;
+                        label.Children.Add(number);
+                        label.Children.Add(Text(Path.GetFileName(file.Path), 12));
+                        var button = Btn(Pair(label, size), () => {
+                            if (File.Exists(file.Path)) LocatePath(file.Path);
+                            else Missing();
+                        }, "在资源管理器中定位 · " + file.Bytes.ToString("N0") + " 字节\n" + file.Path);
+                        button.Height = 26;
+                        button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+                        content.Children.Add(button);
+                    }
+                }
+            }
+            var scope = Paragraph("含隐藏文件和依赖，不含外部关联文件", 11);
+            scope.Margin = new Thickness(0,6,0,0);
+            content.Children.Add(scope);
+            Add(new Border { CornerRadius = new CornerRadius(9), Background = Palette.Get("Soft"),
+                Padding = new Thickness(11), Child = content });
         }
 
         void Children(Entry e)

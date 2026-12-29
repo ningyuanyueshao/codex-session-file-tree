@@ -31,6 +31,16 @@ if CommandLine.arguments.count > 2 {
     precondition(scan.sessions[first]?.name == "同名" && scan.sessions[second]?.name == title)
     precondition(scan.sessions[first]?.threadID != scan.sessions[second]?.threadID)
     precondition(scan.entries[key]?.root == second)
+    var loc = Locations(home:home)
+    loc.extraBases.formUnion(scan.bases.dropFirst())
+    func usage(_ session:SessionInfo) -> DiskUsage { DiskUsage.measure(StorageSource(session,loc)) }
+    let report = usage(scan.sessions[first]!)
+    precondition(!report.partial && report.files == 7 && report.logical == 30035 && report.allocated > 0)
+    precondition(report.largest.map(\.bytes) == [12000,6000,5000,4000,3000])
+    precondition(usage(scan.sessions[second]!).logical == 6)
+    precondition(usage(scan.sessions.values.first { $0.linkOnly }!).logical == 6)
+    let empty = usage(scan.sessions.values.first { $0.name == "空会话" }!)
+    precondition(empty.allocated == 0 && empty.largest.isEmpty && !empty.partial)
     view.text = title + " kept.txt"
     let (matches,count) = view.browse(scan)
     precondition(count == 1 && matches.last?.id == key)

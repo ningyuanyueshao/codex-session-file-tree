@@ -24,7 +24,7 @@ struct Sidebar: View {
             ScrollView(.vertical,showsIndicators:false) {
                 VStack(alignment:.leading,spacing:2) {
                     section("浏览")
-                    ForEach([Scope.tree,.recent,.outputs,.outside,.starred,.deleted],id:\.self) { item($0) }
+                    ForEach(Scope.allCases.filter { $0.filter == nil },id:\.self) { item($0) }
                     section("文件类型").padding(.top,17)
                     ForEach(Scope.allCases.filter{$0.filter != nil},id:\.self) { s in
                         if [.code,.docs,.pictures,.tables].contains(s) || model.badges[s,default:0] != 0 {
@@ -89,7 +89,7 @@ struct Sidebar: View {
             HStack(spacing:9) {
                 Image(systemName:s.icon).font(.system(size:14,weight:active ? .medium : .regular))
                     .frame(width:19).foregroundStyle(active ? Color.action : s == .starred || (s == .deleted && model.badges[s,default:0] > 0) ? Color.orange : Color.secondaryInk)
-                Text(s.rawValue).font(.system(size:13,weight:active ? .semibold : .regular))
+                Text(model.filter.label(s)).font(.system(size:13,weight:active ? .semibold : .regular))
                 Spacer(minLength:4)
                 Text(model.badges[s,default:0].formatted()).monospacedDigit().font(.system(size:11,weight:.medium))
                     .foregroundStyle(active ? Color.action : Color.secondaryInk)
