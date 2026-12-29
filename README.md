@@ -8,6 +8,8 @@
 
 ## 下载与使用
 
+**版本提示**　定时任务、磁盘占用和直接管理会话是本分支的新功能。原始 v1.1 发布包不包含这些功能。试用时请在 [双平台构建记录](https://github.com/ningyuanyueshao/codex-session-file-tree/actions/workflows/platforms.yml) 中核对分支和提交，登录后从对应运行的 Artifacts 区下载 `session-tree-macOS` 或 `session-tree-Windows`，也可按下文从源码构建。
+
 ### Windows
 
 解压 Windows 版 ZIP 后双击 **会话文件树.exe**。使用 **Ctrl+F** 搜索，**空格** 预览，**Ctrl+Enter** 在资源管理器中定位。多个盘符的会话目录会自动合并，右上角设置可指定补充目录。

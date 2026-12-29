@@ -28,6 +28,8 @@ Windows 的清理调用采用 [IFileOperation 的回收标志](https://learn.mic
 
 两端都运行原始的 `Tests/fixture.py`，再按 `Compatibility/browse.json` 检查分类数量、搜索、空会话和自动任务。`Compatibility/multi_root.py` 为两端构造同名会话，检查跨目录加载、两种索引的改名先后顺序、重启、空会话、后台审核和无独立目录的旧会话。Windows 在测试目录以目录联接替代需要额外权限的符号链接。两端清理测试都使用临时目录代替系统回收站。
 
+会话管理的回归测试只操作临时索引。Mac 测试通过回调模拟 Codex，Windows 测试使用独立进程模拟本地通信。两端都检查归档、恢复、选择性清理，以及 Codex 已回复成功但索引中仍有会话时停止清理的情况。
+
 在 Mac 仓库根目录运行以下命令。
 
 ```sh

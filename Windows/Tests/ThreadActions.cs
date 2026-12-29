@@ -86,6 +86,11 @@ namespace SessionTree
             catch (IOException ex) { if (!ex.Message.Contains("仍在运行")) throw; blocked = true; }
             Check(blocked && Catalog.Read(loc).Live.Count == 1, "busy thread");
             File.Delete(busy);
+            // A successful reply alone is insufficient if the ID is still live.
+            blocked = false;
+            try { plan.Apply(loc, ThreadAction.Delete, plan.Folders, check => check()); }
+            catch (IOException ex) { if (!ex.Message.Contains("索引尚未确认")) throw; blocked = true; }
+            Check(blocked && plan.Folders.All(t => Directory.Exists(t.Path)), "stale index blocks cleanup");
             foreach (var action in new[] { ThreadAction.Archive, ThreadAction.Unarchive, ThreadAction.Archive, ThreadAction.Delete })
             {
                 plan = new ThreadPlan(session, loc);
