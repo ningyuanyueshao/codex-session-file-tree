@@ -1,6 +1,6 @@
 # 会话文件树 · Codex Session File Tree
 
-在 Mac 上按 Codex 会话标题查找脚本、图片和交付文件。记得是哪次聊天、却忘了文件名时，展开会话就能看到原来的目录结构。
+在 Mac 和 Windows 上按 Codex 会话标题查找脚本、图片和交付文件。记得是哪次聊天、却忘了文件名时，展开会话就能看到原来的目录结构。
 
 ![会话文件树的示例界面，按标题展开 outputs 和 work](docs/preview.png)
 
@@ -8,11 +8,21 @@
 
 ## 下载与使用
 
+### Windows
+
+解压 Windows 版 ZIP 后双击 **会话文件树.exe**。使用 **Ctrl+F** 搜索，**空格** 预览，**Ctrl+Enter** 在资源管理器中定位。若会话保存在其他盘符，可从右上角设置选择包含日期子目录的 Codex 目录。
+
+本仓库的 v1.1 原始发布包仅含 macOS 版。Windows 版可在仓库根目录运行 `python -X utf8 Windows/build.py --package` 构建，也可从成功的双平台 Actions 运行中下载对应产物。详见 [Windows 使用和构建说明](Windows/README.md)。
+
+![Windows 版会话文件树，使用虚构数据](docs/preview-windows.png)
+
+### macOS
+
 1. 从 [GitHub Releases](https://github.com/ningyuanyueshao/codex-session-file-tree/releases/tag/v1.1) 下载 [macOS 通用版 ZIP](https://github.com/ningyuanyueshao/codex-session-file-tree/releases/download/v1.1/Codex-Session-Tree-v1.1-macOS-universal.zip)，解压后得到 **会话文件树.app**。
 2. 将应用拖到“应用程序”文件夹。如果系统询问“文稿”访问权限，允许后即可读取会话目录。
 3. 按 **⌘F** 搜索会话标题、日期、文件名或路径片段。选中结果后，按 **空格** 预览，按 **⌘↩** 在 Finder 中显示，按 **⌘⇧C** 复制完整路径。
 
-应用需要 **macOS 14 或更高版本**。发布包包含 Apple 芯片和 Intel 两种架构，在 Apple 芯片 Mac 上做过本机测试。Intel 架构的回归测试通过 Rosetta 运行，未在 Intel 硬件上实测。源码依赖 SwiftUI、AppKit、Quick Look 和 macOS 文件系统接口，Windows 与 Linux 需要另行移植。
+Mac 版需要 **macOS 14 或更高版本**。发布包包含 Apple 芯片和 Intel 两种架构，在 Apple 芯片 Mac 上做过本机测试。Intel 架构的回归测试通过 Rosetta 运行，未在 Intel 硬件上实测。Mac 版使用 SwiftUI、AppKit 和 Quick Look，Windows 版在独立目录中使用 WPF。
 
 **签名说明**　发布包使用本地临时签名，未通过 Apple 开发者 ID 签名和公证。从互联网下载后，macOS 可能阻止打开。可以先审阅源码，再按照下方的步骤自行构建。详见 [Apple 关于在 Mac 上安全打开应用的说明](https://support.apple.com/zh-cn/102445)。
 
@@ -23,15 +33,19 @@
 - **外部文件**　从部分成功的写入命令和文件变更记录中推断输出位置。可以关闭识别、手动关联或解除关联。动态路径可能无法自动识别。
 - **已删除会话**　根据已有的会话和路径记录判断。可以逐项核对专属目录，确认后移入废纸篓。归档会话和外部关联文件受保护。
 
-详细的收录范围、快捷键、权限和清理方式见 [使用说明](使用说明.md)。
+详细的收录范围、快捷键、权限和清理方式见 [Mac 使用说明](使用说明.md) 和 [Windows 使用说明](Windows/README.md)。
 
 ## 数据与清理范围
 
-应用在本机读取 `~/Documents/Codex` 和 `~/.codex` 中相关的目录及索引。不会将会话或文件上传到服务器，也不会执行历史命令。标题、会话 ID、路径、收藏和显示偏好等信息保存在本机。
+Mac 版在本机读取 `~/Documents/Codex` 和 `~/.codex`，Windows 版读取本机选定的会话目录及 Codex 索引。不会将会话或文件上传到服务器，也不会执行历史命令。标题、会话 ID、路径、收藏和显示偏好等信息保存在本机。
 
 删除状态来自本地索引推断。清理前请核对完整路径。选择整个会话目录后，隐藏文件、依赖和未展开的内容也会随目录一起移到废纸篓。
 
-## 本地编译
+## 双平台维护
+
+Windows 构建会读取现有 Swift 中的分类、扩展名、延迟加载和扫描限制，以及 `Info.plist` 中的版本号。两端使用原有测试样例和[同一组浏览预期](Compatibility/browse.json)。修改索引、搜索或交互逻辑时，请同步检查两端实现。验证命令和对应文件见 [兼容性说明](Compatibility/README.md)。
+
+## Mac 本地编译
 
 安装包含 Swift 的 Xcode 或 Xcode 命令行工具后，进入仓库根目录。以下命令为当前 Mac 的架构构建应用，产物保存在 `Build/`。开发环境为 macOS 15.8.2 和 Swift 6.1.2，使用 Swift 5 语言模式。
 
@@ -46,7 +60,7 @@ open "Build/会话文件树.app"
 bash package.sh
 ```
 
-## 回归测试
+## Mac 回归测试
 
 ```sh
 bash Tests/test.sh

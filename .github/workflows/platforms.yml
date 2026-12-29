@@ -1,0 +1,32 @@
+name: macOS and Windows
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash Compatibility/test-mac.sh
+      - run: bash Tests/test.sh
+      - run: bash package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: session-tree-macOS
+          path: Build/release/*-macOS-universal.zip
+          if-no-files-found: error
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -X utf8 Windows/build.py --package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: session-tree-Windows
+          path: Build/release/*-Windows.zip
+          if-no-files-found: error

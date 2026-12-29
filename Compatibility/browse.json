@@ -1,0 +1,22 @@
+[
+  {"scope":"tree", "count":12},
+  {"scope":"tree", "hideAutomation":true, "count":11},
+  {"scope":"tree", "hideAutomation":true, "showEmpty":true, "count":12},
+  {"scope":"tree", "showEmpty":true, "count":13},
+  {"scope":"tree", "search":"整理 访谈纪要.md", "count":1, "files":2},
+  {"scope":"tree", "search":"关键词.py", "count":1, "files":1},
+  {"scope":"tree", "search":"内部审核", "count":0},
+  {"scope":"tree", "search":"2026-12-28 clean_NOTES.PY", "count":1, "files":1},
+  {"scope":"recent", "count":116},
+  {"scope":"outputs", "count":60},
+  {"scope":"outside", "count":2},
+  {"scope":"starred", "count":0},
+  {"scope":"deleted", "count":0},
+  {"scope":"code", "count":15},
+  {"scope":"docs", "count":46},
+  {"scope":"pictures", "count":15},
+  {"scope":"tables", "count":26},
+  {"scope":"media", "count":0},
+  {"scope":"archives", "count":13},
+  {"scope":"others", "count":1}
+]
