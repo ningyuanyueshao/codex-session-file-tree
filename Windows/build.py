@@ -74,7 +74,7 @@ def run_checked(command, cwd):
     for line in lines:
         print(line)
     if result.returncode:
-        errors = [s for s in lines if re.search(r'error CS\d+|Exception:|Error:|FAILED:', s)]
+        errors = [s for s in lines if re.search(r'error CS\d+|Exception:|Error:|FAILED:|Mock failed:', s)]
         for detail in (errors or lines[-1:])[:4]:
             print('::error::' + detail[:500].replace('%', '%25'))
         result.check_returncode()

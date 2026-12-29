@@ -15,19 +15,35 @@ namespace SessionTree
         // pre-generated snapshots under the temporary test home.
         static int MockCodex()
         {
+            // The runner starts this child with CreateNoWindow. Use the two
+            // redirected pipes directly, without setting a console code page.
+            var input = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8);
+            var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
+            var json = Preferences.Json();
+            int pending = 1;
+            try { return Serve(input, output, ref pending); }
+            catch (Exception ex)
+            {
+                output.WriteLine(json.Serialize(new { id = pending, error = new { message = "Mock failed: " + ex.Message } }));
+                return 2;
+            }
+        }
+
+        static int Serve(TextReader input, TextWriter output, ref int pending)
+        {
             string home = Directory.GetCurrentDirectory();
             string db = Path.Combine(home, ".codex");
             if (!Paths.Within(home, AppDomain.CurrentDomain.BaseDirectory) ||
-                !home.EndsWith(@"\Build\fixture") || db != Environment.GetEnvironmentVariable("CODEX_HOME") ||
-                !File.Exists(Path.Combine(db, "archive.mock"))) return 2;
+                !home.EndsWith(@"\Build\fixture") || !Paths.Compare.Equals(db, Environment.GetEnvironmentVariable("CODEX_HOME")) ||
+                !File.Exists(Path.Combine(db, "archive.mock"))) throw new InvalidOperationException("mock fixture boundary");
             var json = Preferences.Json();
-            Console.OutputEncoding = new UTF8Encoding(false);
             string line;
-            while ((line = Console.ReadLine()) != null)
+            while ((line = input.ReadLine()) != null)
             {
                 var request = json.Deserialize<Dictionary<string, object>>(line);
                 string method = (string)request["method"];
                 if (method == "initialized") continue;
+                pending = (int)request["id"];
                 object result;
                 if (method == "initialize") result = new { codexHome = db };
                 else
@@ -48,7 +64,7 @@ namespace SessionTree
                         result = new Dictionary<string, object>();
                     }
                 }
-                Console.WriteLine(json.Serialize(new { id = request["id"], result = result }));
+                output.WriteLine(json.Serialize(new { id = pending, result = result }));
             }
             return 0;
         }
@@ -67,7 +83,7 @@ namespace SessionTree
             File.WriteAllText(busy, "active");
             blocked = false;
             try { plan.Apply(loc, ThreadAction.Delete, plan.Folders, check => CodexCLI.Run(ThreadAction.Delete, plan, loc, exe, check)); }
-            catch (IOException) { blocked = true; }
+            catch (IOException ex) { if (!ex.Message.Contains("仍在运行")) throw; blocked = true; }
             Check(blocked && Catalog.Read(loc).Live.Count == 1, "busy thread");
             File.Delete(busy);
             foreach (var action in new[] { ThreadAction.Archive, ThreadAction.Unarchive, ThreadAction.Archive, ThreadAction.Delete })
