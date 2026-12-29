@@ -48,9 +48,9 @@ final class Library: ObservableObject {
         options.ignored = storage.dictionary(forKey:"ignored") as? [String:[String]] ?? [:]
         options.findExternal = !storage.bool(forKey:"noExternal")
         options.includeHidden = storage.bool(forKey:"hidden")
-        for path in filter.favorites where path.hasPrefix(loc.base.path+"/") {
+        for path in filter.favorites where path.hasPrefix("/") && !path.contains("\u{1f}") {
             var parent = path as NSString
-            while parent.length > (loc.base.path as NSString).length {
+            while parent.length > 1 {
                 parent = parent.deletingLastPathComponent as NSString
                 options.opened.insert(parent as String)
             }
@@ -90,7 +90,7 @@ final class Library: ObservableObject {
         let added = Set(newIndex.cleanup.keys).subtracting(index.cleanup.keys).count
         if added > 0 { notify("有 \(added) 个已删除会话仍有文件，可在左侧查看") }
         else if manual { notify("已刷新 · \(newIndex.fileCount.formatted()) 个文件") }
-        if !first && pendingSelect == nil && index.cleanup == newIndex.cleanup && index.statusReliable == newIndex.statusReliable && index.hasHistory == newIndex.hasHistory && index.sessions == newIndex.sessions && index.entries == newIndex.entries && index.error == newIndex.error && index.hasDB == newIndex.hasDB && index.truncated == newIndex.truncated && index.inaccessible == newIndex.inaccessible { return }
+        if !first && pendingSelect == nil && index.bases == newIndex.bases && index.cleanup == newIndex.cleanup && index.statusReliable == newIndex.statusReliable && index.hasHistory == newIndex.hasHistory && index.sessions == newIndex.sessions && index.entries == newIndex.entries && index.error == newIndex.error && index.hasDB == newIndex.hasDB && index.truncated == newIndex.truncated && index.inaccessible == newIndex.inaccessible { return }
         index = newIndex
         if first, let path = index.roots.first(where:{ index.entries[$0]?.count ?? 0 > 0 && (filter.showAutomation || index.sessions[$0]?.automation != true) }) {
             filter.expanded.insert(path)
@@ -278,6 +278,7 @@ final class Library: ObservableObject {
         notify(message)
     }
     func locate(_ e: Entry) {
+        if e.isRoot && index.sessions[e.root]?.linkOnly == true { openSession(e); return }
         guard FileManager.default.fileExists(atPath:e.path) || e.alias else { missing(); return }
         NSWorkspace.shared.activateFileViewerSelecting([e.url])
     }
@@ -314,7 +315,9 @@ final class Library: ObservableObject {
             return
         }
         moving = true
-        let location = loc
+        var scoped = loc
+        scoped.extraBases.formUnion(index.bases.filter { $0 != loc.base.path })
+        let location = scoped
         Task {
             let result = await Task.detached(priority:.userInitiated) {
                 Cleanup.execute(plan,selected:selected,loc:location)

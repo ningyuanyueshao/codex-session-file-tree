@@ -40,7 +40,7 @@ namespace SessionTree
         }
         public bool Visible(bool empty)
         {
-            return empty || !Folder || Count > 0 || Linked || Lazy || Unreadable || (Root && Session.Deleted)
+            return empty || !Folder || Count > 0 || Linked || Lazy || Unreadable || (Root && (Session.CanOpen || Session.Deleted))
                 || Children.Any(e => e.Lazy || e.Unreadable || e.Linked || e.Children.Count > 0);
         }
         public void Add(Entry child)
@@ -56,6 +56,7 @@ namespace SessionTree
     sealed class Index
     {
         public Catalog Meta = new Catalog();
+        public Locations Locations;
         public readonly Dictionary<string, Entry> Items = new Dictionary<string, Entry>(Paths.Compare);
         public readonly List<Entry> Roots = new List<Entry>();
         public readonly Dictionary<string, List<Target>> Plans = new Dictionary<string, List<Target>>(Paths.Compare);
@@ -66,7 +67,7 @@ namespace SessionTree
         // Keep WPF's virtualized containers, focus and preview intact on an idle refresh.
         public bool SameContent(Index old)
         {
-            if (Items.Count != old.Items.Count || Roots.Count != old.Roots.Count || Error != old.Error ||
+            if (!Locations.Bases.SetEquals(old.Locations.Bases) || Items.Count != old.Items.Count || Roots.Count != old.Roots.Count || Error != old.Error ||
                 Meta.Reliable != old.Meta.Reliable || Meta.Available != old.Meta.Available ||
                 HasHistory != old.HasHistory || Unreadable != old.Unreadable || Truncated != old.Truncated ||
                 Plans.Count != old.Plans.Count) return false;
@@ -106,7 +107,10 @@ namespace SessionTree
 
         public Scanner(Locations loc, Preferences prefs)
         {
-            this.loc = loc;
+            this.loc = loc.Snapshot();
+            index.Locations = this.loc;
+            foreach (var s in prefs.Known)
+                if (Paths.Compare.Equals(s.Source, loc.Codex) && Paths.IsId(s.Id)) this.loc.Discover(s.Root);
             this.prefs = prefs;
         }
 
@@ -123,7 +127,7 @@ namespace SessionTree
             foreach (var pair in paths)
             {
                 var parts = pair.Key.Split(Paths.Separator);
-                if (parts.Length != 2 || !loc.Workspace(parts[0])) continue;
+                if (parts.Length != 2 || !(loc.Workspace(parts[0]) || index.Meta.Live.ContainsKey(parts[0]))) continue;
                 var path = Paths.Normalize(parts[1]);
                 if (path == null || path.Length <= 3 || Paths.Overlap(path, parts[0])) continue;
                 if (!prefs.Hidden && pair.Value != "手动关联" && path.Split('\\').Any(n => n.StartsWith("."))) continue;
@@ -137,40 +141,48 @@ namespace SessionTree
             index.Meta = Catalog.Read(loc);
             var known = index.Meta.Resolve(loc, prefs);
             ReadLinks(history, force);
-            try
+            bool readable = false;
+            foreach (string directory in loc.Bases.OrderBy(p => p, Paths.Compare))
             {
-                if (!Paths.PlainDirectory(loc.Base)) throw new IOException("请在设置中选择包含日期子目录的本地 Codex 文件夹。");
-                foreach (var day in new DirectoryInfo(loc.Base).EnumerateDirectories())
+                if (!Paths.PlainDirectory(directory)) continue;
+                try
                 {
-                    if (!Paths.Day.IsMatch(day.Name) || !Paths.PlainDirectory(day.FullName)) continue;
-                    try
+                    foreach (var day in new DirectoryInfo(directory).EnumerateDirectories())
                     {
-                        foreach (var dir in day.EnumerateDirectories())
+                        if (!Paths.Day.IsMatch(day.Name) || !Paths.PlainDirectory(day.FullName)) continue;
+                        try
                         {
-                            if (Full) break;
-                            if (!loc.Workspace(dir.FullName) || !Paths.PlainDirectory(dir.FullName) || Hidden(dir)) continue;
-                            Session s;
-                            if (!known.TryGetValue(dir.FullName, out s))
-                                s = new Session { Root = dir.FullName, Name = dir.Name, State = "unknown" };
-                            var root = Visit(dir, s, null, "session", 0, false);
-                            if (root != null) index.Roots.Add(root);
+                            foreach (var dir in day.EnumerateDirectories())
+                            {
+                                if (index.Items.ContainsKey(dir.FullName) || !loc.Workspace(dir.FullName) || !Paths.PlainDirectory(dir.FullName) || Hidden(dir)) continue;
+                                Session s;
+                                if (!known.TryGetValue(dir.FullName, out s))
+                                    s = new Session { Root = dir.FullName, Name = dir.Name, State = "unknown" };
+                                var root = Full ? new Entry { Path = dir.FullName, Id = dir.FullName, Name = dir.Name,
+                                    Area = "session", Folder = true, Session = s, Modified = DateOf(s), Lazy = true }
+                                    : Visit(dir, s, null, "session", 0, false);
+                                if (root != null) index.Items[root.Id] = root;
+                                if (root != null) index.Roots.Add(root);
+                            }
                         }
+                        catch (IOException) { index.Unreadable++; }
+                        catch (UnauthorizedAccessException) { index.Unreadable++; }
                     }
-                    catch (IOException) { index.Unreadable++; }
-                    catch (UnauthorizedAccessException) { index.Unreadable++; }
+                    readable = true;
                 }
+                catch (IOException) { index.Unreadable++; }
+                catch (UnauthorizedAccessException) { index.Unreadable++; }
             }
-            catch (Exception ex) { index.Error = loc.Base + "\n" + ex.Message; }
+            if (!readable) index.Error = "请在设置中选择包含日期子目录的本地 Codex 文件夹。";
 
             // Generated images, visualizations and external links can outlive the workspace.
             foreach (var s in known.Values)
             {
-                if (Full) break;
                 if (index.Items.ContainsKey(s.Root)) continue;
                 var root = new Entry { Path = s.Root, Id = s.Root, Name = s.Folder, Session = s, Folder = true,
                     Area = "session", Missing = true, Modified = DateOf(s) };
                 Attach(root);
-                if (root.Children.Count == 0) continue;
+                if (root.Children.Count == 0 && !s.CanOpen) continue;
                 index.Items[s.Root] = root;
                 index.Roots.Add(root);
             }
@@ -206,7 +218,7 @@ namespace SessionTree
         void Attach(Entry root)
         {
             var s = root.Session;
-            foreach (var pair in loc.Managed(s).Skip(1))
+            foreach (var pair in loc.Attachments(s))
             {
                 if (Full || !Paths.PlainChain(pair.Key)) continue;
                 var child = Visit(new DirectoryInfo(pair.Key), s, root, pair.Value, 1, false);

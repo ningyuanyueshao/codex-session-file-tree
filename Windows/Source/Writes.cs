@@ -28,13 +28,16 @@ namespace SessionTree
             foreach (string alias in new[] { "$env:TEMP", "%TEMP%", "$env:TMP", "%TMP%" })
                 if (name.StartsWith(alias + "\\", StringComparison.OrdinalIgnoreCase)) name = temp + name.Substring(alias.Length);
             if (name.IndexOfAny("$*?%\r\n\0{}<>\u0060".ToCharArray()) >= 0 || name.StartsWith("\\")) return null;
+            if (name.IndexOfAny(Path.GetInvalidPathChars()) >= 0) return null;
             if (name.Length > 1 && name[1] == ':' && (name.Length < 3 || name[2] != '\\')) return null;
-            return Paths.Normalize(Path.IsPathRooted(name) ? name : Path.Combine(cwd, name));
+            if (Path.IsPathRooted(name)) return Paths.Normalize(name);
+            if (Paths.Normalize(cwd) == null) return null;
+            return Paths.Normalize(Path.Combine(cwd, name));
         }
         public string Outside(string value, string cwd)
         {
             var path = Resolve(value, cwd);
-            if (path == null || path.Length < 4 || Paths.Overlap(path, loc.Base) || Paths.Overlap(path, loc.Codex)
+            if (path == null || path.Length < 4 || loc.Bases.Any(root => Paths.Overlap(path, root)) || Paths.Overlap(path, loc.Codex)
                 || Paths.Compare.Equals(path, loc.Home) || Paths.Compare.Equals(path, temp)) return null;
             foreach (string dir in new[] { ".ssh", ".aws", ".azure", ".gnupg", ".kube", ".codex" })
                 if (Paths.Within(path, Path.Combine(loc.Home, dir))) return null;
@@ -131,8 +134,9 @@ namespace SessionTree
                     string target = Outside(i >= 0 && i + 1 < list.Length ? list[i + 1] : values.Last(), cwd);
                     if (target != null)
                     {
-                        if (Directory.Exists(target)) add(Path.Combine(target, Path.GetFileName(values[0])));
-                        else add(target);
+                        if (!Directory.Exists(target)) add(target);
+                        else if (values[0].IndexOfAny(Path.GetInvalidPathChars()) < 0)
+                            add(Path.Combine(target, Path.GetFileName(values[0])));
                     }
                 }
                 if (new[] { "python", "python3", "py", "node", "pwsh", "powershell", "curl", "wget", "pandoc", "ffmpeg",

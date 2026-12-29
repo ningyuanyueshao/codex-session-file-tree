@@ -41,6 +41,12 @@ def run(sandbox):
 
     db = sqlite3.connect(codex / 'state_8.sqlite')
     tid = db.execute("select id from threads where cwd=? and thread_source='user'", (str(workspace),)).fetchone()[0]
+    history = sqlite3.connect(codex / 'thread_history_1.sqlite')
+    history.execute('insert into thread_items values (?,?,?)', (tid, 'commandExecution', json.dumps({
+        'command': "echo 1 > 'bad\"path'; Get-Item foo", 'cwd': str(workspace), 'exitCode': 0, 'status': 'completed'
+    })))
+    history.commit()
+    history.close()
     db.execute("update threads set cwd=? where id=?", ('\\\\?\\' + str(workspace).lower(), tid))
     db.execute("create temp table original as select * from threads where id=?", (tid,))
     db.commit()
@@ -159,4 +165,5 @@ if __name__ == '__main__':
                 scenario(Path(tmp).resolve())
             finally:
                 os.chdir(root)
+    subprocess.run([sys.executable, '-X', 'utf8', str(root / 'Compatibility' / 'multi_root.py'), str(exe)], check=True)
     print('PASS isolated Windows regression suite')

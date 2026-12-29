@@ -1,6 +1,6 @@
 # 同一仓库维护 macOS 和 Windows
 
-原有 `Source/`、`Tests/`、`build.sh` 和 `package.sh` 继续服务 Mac。Windows 的 WPF 入口、平台接口和测试放在 `Windows/`。两端各自生成独立安装包，彼此不需要对方的工具链。不要将 Build 目录、真实会话或本机偏好加入提交。
+`Source/`、`Tests/`、`build.sh` 和 `package.sh` 用于 Mac。Windows 的 WPF 入口、平台接口和测试放在 `Windows/`。两端各自生成独立安装包，彼此不需要对方的工具链。不要将 Build 目录、真实会话或本机偏好加入提交。
 
 ## 哪些更新会自动带过去
 
@@ -10,7 +10,7 @@
 
 | 功能 | macOS，位于 Source | Windows，位于 Windows/Source |
 | --- | --- | --- |
-| 路径、SQLite、会话与归档 | Sessions.swift | Locations.cs、Database.cs、Sessions.cs |
+| 路径、SQLite、会话与归档 | Sessions.swift | Locations.cs、Database.cs、Sessions.cs、SessionHints.cs |
 | 扫描、分类、搜索 | Index.swift、Browse.swift | Index.cs、Browse.cs |
 | 工具记录与关联 | Writes.swift、Library.swift | History.cs、Writes.cs、Actions.cs |
 | 目录校验、清理与确认 | Cleanup.swift、CleanupReview.swift | Cleanup.cs、CleanupReview.cs、RecycleBin.cs |
@@ -21,7 +21,7 @@
 
 Windows 的清理调用采用 [IFileOperation 的回收标志](https://learn.microsoft.com/zh-cn/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifileoperation-setoperationflags)，并在 [PreDeleteItem](https://learn.microsoft.com/zh-cn/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifileoperationprogresssink-predeleteitem) 检查[传输标志](https://learn.microsoft.com/zh-cn/windows/win32/api/shobjidl_core/ne-shobjidl_core-_transfer_source_flags)。若没有回收标志，回调会中止操作。
 
-两端都运行原始的 `Tests/fixture.py`，再按 `Compatibility/browse.json` 检查分类数量、搜索、空会话和自动任务。Windows 在测试目录以目录联接替代需要额外权限的符号链接。两端清理测试都使用临时目录代替系统回收站。
+两端都运行原始的 `Tests/fixture.py`，再按 `Compatibility/browse.json` 检查分类数量、搜索、空会话和自动任务。`Compatibility/multi_root.py` 为两端构造同名会话，检查跨目录加载、两种索引的改名先后顺序、重启、空会话、后台审核和无独立目录的旧会话。Windows 在测试目录以目录联接替代需要额外权限的符号链接。两端清理测试都使用临时目录代替系统回收站。
 
 在 Mac 仓库根目录运行以下命令。
 

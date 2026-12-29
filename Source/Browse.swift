@@ -51,6 +51,15 @@ struct Filter {
     var words: [String] { text.lowercased().split(whereSeparator: { $0.isWhitespace }).map(String.init) }
     var filtering: Bool { !words.isEmpty }
     var showTree: Bool { scope == .tree || scope == .deleted }
+    // A matched conversation is a first-class row, even before its first file.
+    private func visible(_ e:Entry,_ index:Index) -> Bool {
+        if showEmpty || !e.directory || e.isLinked || e.lazyFolder || e.unreadable || e.count > 0 { return true }
+        if e.isRoot, let s = index.sessions[e.id], s.deleted || s.canOpen { return true }
+        return (index.children[e.id] ?? []).contains { id in
+            guard let child = index.entries[id] else { return false }
+            return !child.directory || child.lazyFolder || child.unreadable || child.isLinked || !(index.children[id] ?? []).isEmpty
+        }
+    }
     func browse(_ index: Index) -> ([BrowseLine],Int) {
         var lines = [BrowseLine]()
         let terms = words
@@ -75,15 +84,13 @@ struct Filter {
             var count = 0
             func append(_ path: String, level: Int) {
                 guard let e = index.entries[path] else { return }
-                if terms.isEmpty {
-                    if !showEmpty && index.sessions[path]?.deleted != true && !e.isLinked && e.directory && !e.lazyFolder && !e.unreadable && e.count == 0 &&
-                        (index.children[path] ?? []).allSatisfy({ k in
-                            guard let c = index.entries[k] else { return true }
-                            return c.directory && !c.lazyFolder && !c.unreadable && (index.children[k] ?? []).isEmpty
-                        }) { return }
-                } else if !hits.contains(path) { return }
+                guard terms.isEmpty ? visible(e,index) : hits.contains(path) else { return }
                 let list = index.children[path] ?? []
-                let canExpand = e.directory && (e.lazyFolder || (!terms.isEmpty ? list.contains(where:hits.contains) : !list.isEmpty))
+                let hasChildren = list.contains { id in
+                    if !terms.isEmpty { return hits.contains(id) }
+                    return index.entries[id].map { visible($0,index) } ?? false
+                }
+                let canExpand = e.directory && (e.lazyFolder || hasChildren)
                 let open = canExpand && (terms.isEmpty ? expanded.contains(path) : !collapsedHits.contains(path))
                 lines.append(BrowseLine(entry:e,level:level,open:open,canExpand:canExpand))
                 if e.isRoot { count += 1 }
@@ -118,7 +125,7 @@ struct Filter {
             if favorites.contains(e.id) { all[.starred,default:0] += 1 }
             if e.isLinked { all[.outside,default:0] += 1 }
             if e.isRoot && index.sessions[e.id]?.deleted == true { all[.deleted,default:0] += 1 }
-            if e.isRoot && (showEmpty || index.sessions[e.id]?.deleted == true || e.count > 0 || e.unreadable || (index.children[e.id] ?? []).contains(where: { index.entries[$0]?.isLinked == true || index.entries[$0]?.lazyFolder == true || !(index.children[$0] ?? []).isEmpty })) { all[.tree,default:0] += 1 }
+            if e.isRoot && visible(e,index) { all[.tree,default:0] += 1 }
             guard !e.directory && !e.missing else { continue }
             all[.recent,default:0] += 1
             if [.outputs,.image,.visualization].contains(e.area) { all[.outputs,default:0] += 1 }

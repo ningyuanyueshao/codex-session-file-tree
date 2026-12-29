@@ -16,7 +16,9 @@ struct Inspector: View {
                     ToolButton(image:star ? "star.fill" : "star",hint:star ? "取消收藏" : "加入收藏",active:star) { model.favorite(e) }
                     Menu { ActionMenu(model:model,entry:e) } label: { Image(systemName:"ellipsis.circle").font(.system(size:15)).frame(width:20,height:27) }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("更多操作")
                 }
-                if e.missing && e.isRoot && session?.deleted == true {
+                if e.isRoot && session?.linkOnly == true {
+                    Text("此会话没有独立工作目录，仅显示按会话 ID 关联的文件。").font(.system(size:12)).foregroundStyle(.secondary)
+                } else if e.missing && e.isRoot && session?.deleted == true {
                     EmptyView()
                 } else if e.missing {
                     Label("原路径已失效或暂时无法访问",systemImage:"exclamationmark.triangle").font(.system(size:12)).foregroundStyle(.orange)
@@ -147,10 +149,10 @@ struct Inspector: View {
     var pathSection: some View {
         VStack(alignment:.leading,spacing:6) {
             HStack {
-                small("原始路径")
+                small(e.isRoot && session?.linkOnly == true ? "会话链接" : "原始路径")
                 Spacer()
                 Button { model.copy(e.path) } label: {
-                    Label("复制路径",systemImage:"doc.on.doc").font(.system(size:11)).foregroundStyle(Color.action)
+                    Label(e.isRoot && session?.linkOnly == true ? "复制链接" : "复制路径",systemImage:"doc.on.doc").font(.system(size:11)).foregroundStyle(Color.action)
                 }.buttonStyle(.plain).help("复制绝对路径（⌘⇧C）")
             }
             Text((e.path as NSString).abbreviatingWithTildeInPath)

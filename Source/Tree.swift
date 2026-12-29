@@ -153,7 +153,7 @@ struct FileTree: View {
                 Text(emptyText).font(.system(size:13)).lineSpacing(3).foregroundStyle(.secondary).frame(maxWidth:340).multilineTextAlignment(.center)
                 if model.canClear { Button("清除搜索") { model.search = "" } }
                 else if model.scope != .tree { Button("查看全部会话") { model.go(.tree) } }
-                else if model.index.error == nil && !model.filter.showEmpty { Button("显示空会话") { model.changeEmpty() } }
+                else if model.index.error == nil && !model.filter.showEmpty { Button("显示未匹配的空目录") { model.changeEmpty() } }
                 else { Button("重新扫描") { model.refresh(manual:true) } }
             }
         }.frame(maxWidth:.infinity,maxHeight:.infinity).padding()

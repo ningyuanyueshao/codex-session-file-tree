@@ -7,19 +7,43 @@ struct Locations: Sendable {
     var codex: URL { home.appendingPathComponent(".codex", isDirectory: true) }
     var images: URL { codex.appendingPathComponent("generated_images", isDirectory: true) }
     var visualizations: URL { codex.appendingPathComponent("visualizations", isDirectory: true) }
+    var extraBases = Set<String>()
+    var bases: [URL] { [base] + extraBases.sorted().map { URL(fileURLWithPath:$0,isDirectory:true) } }
+    static func baseOf(_ path:String) -> String? {
+        guard path.hasPrefix("/"), !path.contains("\0") else { return nil }
+        let url = URL(fileURLWithPath:path,isDirectory:true)
+        let day = url.deletingLastPathComponent()
+        let parent = day.deletingLastPathComponent().path
+        guard parent != "/", !url.lastPathComponent.hasPrefix("."),
+              day.lastPathComponent.range(of:#"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"#,options:.regularExpression) != nil,
+              url.standardizedFileURL.path == path else { return nil }
+        return parent
+    }
     func isWorkspace(_ path:String) -> Bool {
-        let parts = path.dropFirst(base.path.count+1).split(separator:"/",omittingEmptySubsequences:false)
-        return path.hasPrefix(base.path+"/") && parts.count == 2 &&
-            String(parts[0]).range(of:#"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"#,options:.regularExpression) != nil &&
-            !parts[1].isEmpty && !parts[1].hasPrefix(".") && !path.contains("\0") &&
-            URL(fileURLWithPath:path,isDirectory:true).standardizedFileURL.path == path
+        guard let root = Self.baseOf(path) else { return false }
+        return root == base.path || extraBases.contains(root)
+    }
+    @discardableResult mutating func discover(_ path:String, confirmed:Bool = false) -> Bool {
+        guard let root = Self.baseOf(path) else { return false }
+        if root == base.path || extraBases.contains(root) { return true }
+        guard confirmed || (root as NSString).lastPathComponent.lowercased() == "codex",
+              root != home.path, !home.path.hasPrefix(root+"/"),
+              root != codex.path, !root.hasPrefix(codex.path+"/"), !codex.path.hasPrefix(root+"/") else { return false }
+        extraBases.insert(root)
+        return true
+    }
+    func attachments(_ s:SessionInfo) -> [(URL,Area)] {
+        guard let id = s.threadID, UUID(uuidString:id) != nil, s.linkOnly || isWorkspace(s.workspace) else { return [] }
+        var result: [(URL,Area)] = [(images.appendingPathComponent(id,isDirectory:true),.image)]
+        if s.day.range(of:#"^\d{4}-\d{2}-\d{2}$"#,options:.regularExpression) != nil {
+            let datePath = s.day.replacingOccurrences(of:"-",with:"/")
+            result.append((visualizations.appendingPathComponent(datePath+"/"+id,isDirectory:true),.visualization))
+        }
+        return result
     }
     func managedFolders(_ s:SessionInfo) -> [(URL,Area)] {
         guard let id = s.threadID, UUID(uuidString:id) != nil, isWorkspace(s.workspace) else { return [] }
-        let datePath = s.day.replacingOccurrences(of:"-",with:"/")
-        return [(URL(fileURLWithPath:s.workspace,isDirectory:true),.session),
-                (images.appendingPathComponent(id,isDirectory:true),.image),
-                (visualizations.appendingPathComponent(datePath+"/"+id,isDirectory:true),.visualization)]
+        return [(URL(fileURLWithPath:s.workspace,isDirectory:true),Area.session)] + attachments(s)
     }
 }
 
@@ -32,6 +56,8 @@ struct SessionInfo: Hashable, Sendable, Codable {
     var automation = false
     var state: SessionState = .active
     var folderIdentity: String?
+    var createdDay: String?
+    var linkOnly: Bool { workspace.hasPrefix("codex://threads/") }
     var stillOwnsDirectory: Bool {
         guard let previous = folderIdentity else { return true }
         guard let folder = CleanupFolder.inspect(URL(fileURLWithPath:workspace,isDirectory:true),area:.session) else {
@@ -39,18 +65,20 @@ struct SessionInfo: Hashable, Sendable, Codable {
         }
         return previous == folder.fingerprint
     }
-    var day: String { URL(fileURLWithPath:workspace,isDirectory:true).deletingLastPathComponent().lastPathComponent }
-    var folder: String { (workspace as NSString).lastPathComponent }
+    var day: String { linkOnly ? (createdDay ?? "") : URL(fileURLWithPath:workspace,isDirectory:true).deletingLastPathComponent().lastPathComponent }
+    var folder: String { linkOnly ? (threadID ?? "") : (workspace as NSString).lastPathComponent }
     var id: String { workspace }
     var deleted: Bool { state == .deleted }
     var canOpen: Bool { threadID != nil && (state == .active || state == .archived) }
 }
 
 struct SessionCatalog: Sendable {
+    var extraBases = Set<String>()
     var sessions = [String:SessionInfo]()
     var available = false
     var reliable = false
     var ids = Set<String>()
+    var named = Set<String>()
     var occupied = Set<String>()
     var projects = Set<String>()
     var evidence = [String:SessionInfo]()
@@ -62,7 +90,7 @@ struct SessionCatalog: Sendable {
         return occupied.contains(where:{ $0 == key || $0.hasPrefix(key+"/") })
     }
     func isDeleted(_ s:SessionInfo) -> Bool {
-        guard available, reliable, let id = s.threadID?.lowercased(), !uncertain.contains(s.workspace),
+        guard available, reliable, s.state != .archived, !s.linkOnly, let id = s.threadID?.lowercased(), !uncertain.contains(s.workspace),
               !ids.contains(id), sessions[s.workspace] == nil, !protected(s.workspace) else { return false }
         if let old = evidence[s.workspace], old.threadID?.lowercased() != id { return false }
         return true
@@ -87,12 +115,99 @@ struct SessionCatalog: Sendable {
     }
 }
 
+// The current desktop client stores settings in SQLite. Older versions use JSON.
+// A root hint can be shared by many threads. Pair it with the output path by ID.
+private struct SessionHints {
+    var projectless = Set<String>()
+    var roots = [String:Set<String>]()
+    var outputs = [String:Set<String>]()
+    var reliable = true
+
+    func paired(_ id:String) -> String? {
+        guard let paths = outputs[id], paths.count == 1, let path = paths.first,
+              let parent = Locations.baseOf(path), let bases = roots[id], bases.count == 1,
+              bases.contains(path) || bases.contains(parent) else { return nil }
+        return path
+    }
+    mutating func add(_ key:String,_ value:Any) {
+        func matches(_ name:String) -> Bool {
+            key == name || key.hasPrefix("electron-owner-value:"+name+":")
+        }
+        if matches("projectless-thread-ids"), let list = value as? [String] {
+            for id in list where UUID(uuidString:id) != nil { projectless.insert(id.lowercased()) }
+            return
+        }
+        let root = matches("thread-workspace-root-hints")
+        guard root || matches("thread-projectless-output-directories"), let items = value as? [String:Any] else { return }
+        for (raw,x) in items {
+            guard UUID(uuidString:raw) != nil, let p = x as? String, p.hasPrefix("/"), !p.contains("\0") else { continue }
+            let id = raw.lowercased()
+            if root { roots[id,default:[]].insert(p) }
+            else if p.hasSuffix("/outputs") {
+                let path = String(p.dropLast(8))
+                if Locations.baseOf(path) != nil { outputs[id,default:[]].insert(path) }
+            }
+        }
+    }
+
+    static func read(_ loc:Locations) -> SessionHints {
+        var result = SessionHints()
+        let sqlFile = loc.codex.appendingPathComponent(".codex-global-state.sqlite")
+        let json = loc.codex.appendingPathComponent(".codex-global-state.json")
+        var found = false
+        if FileManager.default.fileExists(atPath:sqlFile.path) {
+            var db: OpaquePointer?
+            defer { sqlite3_close(db) }
+            guard sqlite3_open_v2(sqlFile.path,&db,SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX,nil) == SQLITE_OK else {
+                result.reliable = false; return result
+            }
+            sqlite3_busy_timeout(db,350)
+            let sql = """
+                SELECT key,value FROM settings WHERE
+                  key IN ('thread-workspace-root-hints','thread-projectless-output-directories','projectless-thread-ids')
+                  OR key LIKE 'electron-owner-value:thread-workspace-root-hints:%'
+                  OR key LIKE 'electron-owner-value:thread-projectless-output-directories:%'
+                  OR key LIKE 'electron-owner-value:projectless-thread-ids:%'
+                """
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db,sql,-1,&stmt,nil) == SQLITE_OK else { result.reliable = false; return result }
+            defer { sqlite3_finalize(stmt) }
+            while true {
+                let status = sqlite3_step(stmt)
+                if status == SQLITE_DONE { break }
+                guard status == SQLITE_ROW, let key = sqlite3_column_text(stmt,0),
+                      let raw = sqlite3_column_text(stmt,1),
+                      let value = try? JSONSerialization.jsonObject(with:Data(bytes:raw,count:Int(sqlite3_column_bytes(stmt,1)))) else {
+                    result.reliable = false; return result
+                }
+                result.add(String(cString:key),value)
+                found = true
+            }
+        }
+        if !found && FileManager.default.fileExists(atPath:json.path) {
+            guard let data = try? Data(contentsOf:json),
+                  let state = try? JSONSerialization.jsonObject(with:data) as? [String:Any] else {
+                result.reliable = false; return result
+            }
+            for (key,value) in state { result.add(key,value) }
+        }
+        return result
+    }
+}
+
 enum SessionReader {
-    static func read(_ loc: Locations) -> SessionCatalog {
+    static func read(_ original:Locations) -> SessionCatalog {
+        var loc = original
+        let hints = SessionHints.read(loc)
+        for id in hints.outputs.keys {
+            if let p = hints.paired(id) { loc.discover(p,confirmed:true) }
+        }
         guard let files = try? FileManager.default.contentsOfDirectory(at:loc.codex,includingPropertiesForKeys:nil),
               let current = files.filter({ $0.lastPathComponent.range(of:#"^state_[0-9]+\.sqlite$"#, options:.regularExpression) != nil })
                 .max(by:{ $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }),
-              var catalog = query(current,loc:loc) else { return SessionCatalog() }
+              var catalog = query(current,loc:&loc,hints:hints) else { return SessionCatalog(extraBases:loc.extraBases) }
+        catalog.extraBases = loc.extraBases
+        catalog.reliable = catalog.reliable && hints.reliable
         let archive = loc.codex.appendingPathComponent("archived_sessions")
         if files.contains(where:{ $0.lastPathComponent == "archived_sessions" }) {
             if let list = try? FileManager.default.contentsOfDirectory(atPath:archive.path) {
@@ -103,47 +218,52 @@ enum SessionReader {
             } else { catalog.reliable = false }
         }
         if files.contains(where:{ $0.lastPathComponent == "session_index.jsonl" }) {
-            let url = loc.codex.appendingPathComponent("session_index.jsonl")
-            if let data = try? Data(contentsOf:url) {
-                struct Item:Decodable { let id:String }
-                let decoder = JSONDecoder()
-                for line in data.split(separator:10) {
-                    if let item = try? decoder.decode(Item.self,from:line) { catalog.ids.insert(item.id.lowercased()) }
-                    else { catalog.reliable = false }
-                }
-            } else { catalog.reliable = false }
+            applyTitles(loc.codex.appendingPathComponent("session_index.jsonl"),to:&catalog)
         }
-        addHints(loc,to:&catalog)
+        addHints(loc,hints:hints,to:&catalog)
         return catalog
     }
 
-    private static func addHints(_ loc:Locations,to catalog:inout SessionCatalog) {
-        let url = loc.codex.appendingPathComponent(".codex-global-state.json")
-        guard let raw = try? Data(contentsOf:url),
-              let state = try? JSONSerialization.jsonObject(with:raw) as? [String:Any] else { return }
-        var roots = [String:Set<String>](), baseIDs = Set<String>(), outputs = [String:Set<String>]()
-        for (key,value) in state {
-            let isRoot = key == "thread-workspace-root-hints" || key.hasPrefix("electron-owner-value:thread-workspace-root-hints:")
-            let isOutput = key == "thread-projectless-output-directories" || key.hasPrefix("electron-owner-value:thread-projectless-output-directories:")
-            guard isRoot || isOutput, let dict = value as? [String:Any] else { continue }
-            for (id,x) in dict {
-                guard UUID(uuidString:id) != nil, let p = x as? String else { continue }
-                if isRoot && p == loc.base.path { baseIDs.insert(id) }
-                if isRoot && loc.isWorkspace(p) { roots[p,default:[]].insert(id) }
-                if isOutput && p.hasSuffix("/outputs") { outputs[String(p.dropLast(8)),default:[]].insert(id) }
+    private static func applyTitles(_ url:URL,to catalog:inout SessionCatalog) {
+        struct Item:Decodable { let id:String; var thread_name:String?; var updated_at:String? }
+        guard let data = try? Data(contentsOf:url) else { catalog.reliable = false; return }
+        let decoder = JSONDecoder()
+        let iso = ISO8601DateFormatter(), fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime,.withFractionalSeconds]
+        var names = [String:(String,Date)]()
+        for line in data.split(separator:10) {
+            guard let item = try? decoder.decode(Item.self,from:line), UUID(uuidString:item.id) != nil else {
+                catalog.reliable = false; continue
             }
+            let id = item.id.lowercased()
+            catalog.ids.insert(id)
+            guard let name = item.thread_name?.trimmingCharacters(in:.whitespacesAndNewlines), !name.isEmpty else { continue }
+            let stamp = item.updated_at ?? ""
+            let date = fractional.date(from:stamp) ?? iso.date(from:stamp) ?? .distantPast
+            if let old = names[id], old.1 > date { continue }
+            names[id] = (String(name.prefix(while:{ !$0.isNewline })),date)
         }
-        for (p,ids) in outputs where loc.isWorkspace(p) {
-            roots[p,default:[]].formUnion(ids.intersection(baseIDs))
-        }
-        for (p,ids) in roots {
-            guard ids.count == 1, let id = ids.first, outputs[p] == ids else { catalog.uncertain.insert(p); continue }
-            if catalog.ids.contains(id.lowercased()) { catalog.occupied.insert(p.lowercased()); continue }
-            let fallback = SessionInfo(workspace:p,threadID:id,name:(p as NSString).lastPathComponent,updated:.distantPast)
-            catalog.evidence[p] = fallback
+        for (path,s) in catalog.sessions {
+            guard let id = s.threadID?.lowercased(), let (name,date) = names[id],
+                  !catalog.named.contains(id) || date >= s.updated else { continue }
+            catalog.sessions[path]?.name = name
         }
     }
-    private static func query(_ url: URL,loc: Locations) -> SessionCatalog? {
+
+    private static func addHints(_ loc:Locations,hints:SessionHints,to catalog:inout SessionCatalog) {
+        var owners = [String:Set<String>]()
+        for map in [hints.roots,hints.outputs] {
+            for (id,paths) in map {
+                for path in paths where loc.isWorkspace(path) { owners[path,default:[]].insert(id) }
+            }
+        }
+        for (p,ids) in owners {
+            guard ids.count == 1, let id = ids.first, hints.paired(id) == p else { catalog.uncertain.insert(p); continue }
+            if catalog.ids.contains(id) { catalog.occupied.insert(p.lowercased()); continue }
+            catalog.evidence[p] = SessionInfo(workspace:p,threadID:id,name:(p as NSString).lastPathComponent,updated:.distantPast)
+        }
+    }
+    private static func query(_ url:URL,loc:inout Locations,hints:SessionHints) -> SessionCatalog? {
         var db: OpaquePointer?
         defer { sqlite3_close(db) }
         guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nil) == SQLITE_OK else { return nil }
@@ -165,17 +285,25 @@ enum SessionReader {
         var clauses = ["\(kindExpr) NOT IN ('guardian_review','subagent')"]
         if columns.contains("source") { clauses.append("coalesce(source,'') NOT LIKE '%subagent%'") }
         if columns.contains("agent_path") { clauses.append("coalesce(agent_path,'')=''") }
+        let hasName = columns.contains("name") ? "length(trim(coalesce(name,'')))>0" : "0"
+        let created = columns.contains("created_at") ? "created_at" : "updated_at"
+        let project = columns.contains("project_id") ? "length(coalesce(project_id,''))>0" : "0"
         let sql = """
-        SELECT cwd,id,CASE WHEN instr(cwd,?1)=1 THEN substr(\(labelExpr),1,96) ELSE '' END,
-          updated_at,\(kindExpr),\(archived),(\(clauses.joined(separator:" AND ")))
-        FROM threads ORDER BY updated_at DESC
+        SELECT cwd,id,substr(\(labelExpr),1,96),updated_at,\(kindExpr),\(archived),
+          (\(clauses.joined(separator:" AND "))),\(hasName),\(created),\(project)
+        FROM threads ORDER BY updated_at DESC,id
         """
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db,sql,-1,&stmt,nil) == SQLITE_OK else { return nil }
         defer { sqlite3_finalize(stmt) }
-        let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
-        sqlite3_bind_text(stmt,1,loc.base.path+"/",-1,transient)
         var result = SessionCatalog()
+        let calendar = DateFormatter()
+        calendar.locale = Locale(identifier:"en_US_POSIX")
+        calendar.dateFormat = "yyyy-MM-dd"
+        func time(_ i:Int32) -> Date {
+            let t = sqlite3_column_double(stmt,i)
+            return Date(timeIntervalSince1970:t > 253402300799 ? t/1000 : t)
+        }
         func field(_ i: Int32) -> String { sqlite3_column_text(stmt,i).map { String(cString:$0) } ?? "" }
         while true {
             let status = sqlite3_step(stmt)
@@ -185,15 +313,28 @@ enum SessionReader {
             result.ids.insert(id.lowercased())
             guard sqlite3_column_int(stmt,6) != 0 else { continue }
             let raw = field(0)
-            guard raw.hasPrefix("/") else { continue }
-            let path = URL(fileURLWithPath:raw,isDirectory:true).standardizedFileURL.path
-            result.occupied.insert(path.lowercased())
-            guard loc.isWorkspace(path), UUID(uuidString:id) != nil, result.sessions[path] == nil, ["user","automation",""].contains(field(4)) else { continue }
+            var path = raw.hasPrefix("/") ? URL(fileURLWithPath:raw,isDirectory:true).standardizedFileURL.path : ""
+            if !path.isEmpty { result.occupied.insert(path.lowercased()) }
+            guard UUID(uuidString:id) != nil, sqlite3_column_int(stmt,9) == 0,
+                  ["user","automation",""].contains(field(4)) else { continue }
+            var workspace = loc.discover(path)
+            if let paired = hints.paired(id.lowercased()), loc.isWorkspace(paired),
+               !workspace || (!FileManager.default.fileExists(atPath:path) && FileManager.default.fileExists(atPath:paired)) {
+                path = paired
+                workspace = true
+            }
+            if !workspace {
+                guard hints.projectless.contains(id.lowercased()) else { continue }
+                path = "codex://threads/"+id
+            }
+            guard result.sessions[path] == nil else { continue }
+            if sqlite3_column_int(stmt,7) != 0 { result.named.insert(id.lowercased()) }
             let name = field(2).split(whereSeparator: { $0.isNewline }).first.map(String.init) ?? ""
-            let updated = Date(timeIntervalSince1970:sqlite3_column_double(stmt,3))
-            result.sessions[path] = SessionInfo(workspace:path, threadID:id, name:name.isEmpty ? (path as NSString).lastPathComponent : name,
-                updated:updated, automation:field(4) == "automation", state:sqlite3_column_int(stmt,5) != 0 ? .archived : .active,
-                folderIdentity:CleanupFolder.inspect(URL(fileURLWithPath:path,isDirectory:true),area:.session)?.fingerprint ?? "")
+            let fallback = workspace ? (path as NSString).lastPathComponent : id
+            let identity = workspace ? (CleanupFolder.inspect(URL(fileURLWithPath:path,isDirectory:true),area:.session)?.fingerprint ?? "") : nil
+            result.sessions[path] = SessionInfo(workspace:path,threadID:id,name:name.isEmpty ? fallback : name,
+                updated:time(3),automation:field(4) == "automation",state:sqlite3_column_int(stmt,5) != 0 ? .archived : .active,
+                folderIdentity:identity,createdDay:workspace ? nil : calendar.string(from:time(8)))
         }
         result.available = true
         result.reliable = columns.contains("archived") && !result.ids.isEmpty

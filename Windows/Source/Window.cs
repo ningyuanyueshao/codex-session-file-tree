@@ -203,7 +203,7 @@ namespace SessionTree
 
         void Status()
         {
-            ButtonAt("BaseButton").ToolTip = loc.Base;
+            ButtonAt("BaseButton").ToolTip = "打开所选会话所在的 Codex 目录\n" + String.Join("\n", (index.Locations ?? loc).Bases);
             var message = loading ? "正在刷新…" : index.Error != null ? "目录不可用" :
                 index.Truncated ? "已达索引上限" : index.Unreadable > 0 ? index.Unreadable + " 个目录不可读" :
                 !index.Meta.Available ? "使用文件夹名" : !index.Meta.Reliable ? "暂停判断删除状态" :
@@ -327,7 +327,7 @@ namespace SessionTree
             At<TextBlock>("EmptyText").Text = message;
             ButtonAt("EmptyAction").Visibility = Visibility.Visible;
             ButtonAt("EmptyAction").Content = filter.Searching ? "清除搜索" : !filter.Tree || deleted ? "查看全部会话"
-                : index.Error != null ? "选择 Codex 目录…" : !prefs.ShowEmpty ? "显示空会话" : "重新扫描";
+                : index.Error != null ? "选择 Codex 目录…" : !prefs.ShowEmpty ? "显示未匹配的空目录" : "重新扫描";
         }
 
         void ToggleDetails()

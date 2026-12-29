@@ -80,7 +80,8 @@ namespace SessionTree
             more = Tool("more", "Ink", "更多操作", () => Actions(e, more, false));
             toolbar.Children.Add(more);
             Add(Pair(Text(e.Root ? "会话详情" : e.Folder ? "文件夹详情" : "文件详情", 12, "Muted", true), toolbar), 0);
-            if (e.Missing && !e.Root) Add(Text("原路径已失效或暂时无法访问", 12, "Orange"));
+            if (e.Root && s.LinkOnly) Add(Paragraph("此会话没有独立工作目录，仅显示按会话 ID 关联的文件。"));
+            else if (e.Missing && !s.Deleted) Add(Text("原路径已失效或暂时无法访问", 12, "Orange"));
             if (!e.Folder && !e.Missing) Add(PreviewBox(e, false));
             var heading = new DockPanel();
             if (e.Folder)
@@ -132,8 +133,10 @@ namespace SessionTree
                 back.HorizontalAlignment = HorizontalAlignment.Left;
                 Add(back, 10);
             }
-            var copy = Btn(WithIcon("copy", "Accent", "复制路径", 11.5), () => Copy(e.Path), "复制绝对路径（Ctrl+Shift+C）");
-            Add(Pair(Text("原始路径", 11.5, "Muted", true), copy));
+            bool threadLink = e.Root && s.LinkOnly;
+            var copy = Btn(WithIcon("copy", "Accent", threadLink ? "复制链接" : "复制路径", 11.5),
+                () => Copy(e.Path, threadLink ? "已复制会话链接" : "已复制完整路径"), "Ctrl+Shift+C");
+            Add(Pair(Text(threadLink ? "会话链接" : "原始路径", 11.5, "Muted", true), copy));
             var path = Paragraph(e.Path, 12);
             path.FontFamily = new FontFamily("Consolas, Microsoft YaHei UI");
             path.ToolTip = e.Path;

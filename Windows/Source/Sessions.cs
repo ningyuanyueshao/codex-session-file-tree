@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Globalization;
 using System.Linq;
-using System.Text.RegularExpressions;
 
 namespace SessionTree
 {
@@ -19,11 +19,15 @@ namespace SessionTree
         public static Catalog Read(Locations loc)
         {
             var result = new Catalog();
+            var hints = SessionHints.Read(loc);
+            foreach (var id in hints.Outputs.Keys)
+                loc.Discover(hints.Paired(id), true);
             try
             {
                 // Do not fall back to stale state if the newest database is locked or invalid.
                 using (var db = new Database(Paths.Databases(loc.Codex, "state").First()))
-                    result.Query(db, loc);
+                    result.Query(db, loc, hints);
+                result.Reliable &= hints.Reliable;
                 result.Available = true;
             }
             catch (Exception) { return new Catalog(); }
@@ -38,28 +42,45 @@ namespace SessionTree
                         if (name.Length >= 36 && Paths.IsId(name.Substring(name.Length - 36)))
                             result.ids.Add(name.Substring(name.Length - 36));
                     }
-                var json = Preferences.Json();
                 if (names.Contains("session_index.jsonl"))
-                    foreach (string line in File.ReadLines(Path.Combine(loc.Codex, "session_index.jsonl")))
-                    {
-                        if (String.IsNullOrWhiteSpace(line)) continue;
-                        var record = json.Deserialize<Dictionary<string, object>>(line);
-                        string id = record["id"] as string;
-                        if (!Paths.IsId(id)) result.Reliable = false;
-                        else result.ids.Add(id);
-                    }
-                if (names.Contains(".codex-global-state.json"))
-                {
-                    var state = json.Deserialize<Dictionary<string, object>>(
-                        File.ReadAllText(Path.Combine(loc.Codex, ".codex-global-state.json")));
-                    result.AddHints(loc, state);
-                }
+                    result.ApplyTitles(Path.Combine(loc.Codex, "session_index.jsonl"));
+                result.AddHints(loc, hints);
             }
             catch (Exception) { result.Reliable = false; }
             return result;
         }
 
-        void Query(Database db, Locations loc)
+        readonly HashSet<string> named = new HashSet<string>(Paths.Compare);
+
+        // A rename can reach session_index.jsonl before the threads row. Resolve
+        // only the label by ID. Never derive a path from the new title.
+        void ApplyTitles(string file)
+        {
+            var json = Preferences.Json();
+            var byId = Live.Values.ToLookup(s => s.Id, Paths.Compare);
+            var applied = new Dictionary<string, DateTimeOffset>(Paths.Compare);
+            foreach (string line in File.ReadLines(file))
+            {
+                if (String.IsNullOrWhiteSpace(line)) continue;
+                var record = json.Deserialize<Dictionary<string, object>>(line);
+                object raw;
+                var id = record.TryGetValue("id", out raw) ? raw as string : null;
+                if (!Paths.IsId(id)) { Reliable = false; continue; }
+                ids.Add(id);
+                var label = record.TryGetValue("thread_name", out raw) ? raw as string : null;
+                if (String.IsNullOrWhiteSpace(label)) continue;
+                DateTimeOffset timestamp, previous;
+                DateTimeOffset.TryParse(record.TryGetValue("updated_at", out raw) ? raw as string : null,
+                    CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out timestamp);
+                if (applied.TryGetValue(id, out previous) && previous > timestamp) continue;
+                applied[id] = timestamp;
+                foreach (var s in byId[id])
+                    if (!named.Contains(id) || timestamp.ToUnixTimeSeconds() >= s.Updated)
+                        s.Name = label.Trim().Split('\r','\n')[0];
+            }
+        }
+
+        void Query(Database db, Locations loc, SessionHints hints)
         {
             var cols = new HashSet<string>(db.Read("PRAGMA table_info(threads)").Select(r => r[1]));
             if (!new[] { "id", "cwd", "updated_at" }.All(cols.Contains)) throw new InvalidDataException();
@@ -70,25 +91,47 @@ namespace SessionTree
             string user = kind + " NOT IN ('guardian_review','subagent')";
             if (cols.Contains("source")) user += " AND coalesce(source,'') NOT LIKE '%subagent%'";
             if (cols.Contains("agent_path")) user += " AND coalesce(agent_path,'')=''";
-            var sql = @"SELECT cwd,id,CASE WHEN instr(lower(replace(cwd,'/','\')),lower(?1))>0 THEN substr(" +
-                title + ",1,96) ELSE '' END,updated_at," + kind + "," + archived + ",(" + user + ") FROM threads ORDER BY updated_at DESC";
-            foreach (var row in db.Read(sql, loc.Base.TrimEnd('\\') + "\\"))
+            var hasName = cols.Contains("name") ? "length(trim(coalesce(name,'')))>0" : "0";
+            var created = cols.Contains("created_at") ? "created_at" : "updated_at";
+            var project = cols.Contains("project_id") ? "length(coalesce(project_id,''))>0" : "0";
+            var sql = "SELECT cwd,id,substr(" + title + ",1,96),updated_at," + kind + "," + archived +
+                ",(" + user + ")," + hasName + "," + created + "," + project + " FROM threads ORDER BY updated_at DESC,id";
+            foreach (var row in db.Read(sql))
             {
-                ids.Add(row[1]);
+                var id = row[1];
+                ids.Add(id);
                 if (row[6] == "0") continue;
                 var path = Paths.Normalize(row[0]);
-                if (path == null) continue;
-                occupied.Add(path);
-                if (!loc.Workspace(path) || !Paths.IsId(row[1]) || Live.ContainsKey(path)
-                    || (row[4] != "user" && row[4] != "automation" && row[4] != "")) continue;
+                if (path != null) occupied.Add(path);
+                if (!Paths.IsId(id) || row[9] != "0" ||
+                    (row[4] != "user" && row[4] != "automation" && row[4] != "")) continue;
+
+                string paired = hints.Paired(id);
+                bool workspace = loc.Discover(path);
+                if (paired != null && loc.Workspace(paired) && (!workspace || !Directory.Exists(path) && Paths.PlainDirectory(paired)))
+                {
+                    path = paired;
+                    workspace = true;
+                }
+                if (!workspace && !hints.Projectless.Contains(id)) continue;
+                // A legacy projectless thread can reference an arbitrary shared
+                // cwd. Expose only its UUID-linked artifacts, never enumerate cwd.
+                if (!workspace) path = "codex://threads/" + id;
+                if (Live.ContainsKey(path)) continue;
                 string label = row[2].Split('\r', '\n')[0].Trim();
-                long timestamp;
+                if (row[7] == "1") named.Add(id);
+                long timestamp, birth;
                 Int64.TryParse(row[3], out timestamp);
+                Int64.TryParse(row[8], out birth);
                 if (timestamp > 253402300799L) timestamp /= 1000;
+                if (birth > 253402300799L) birth /= 1000;
                 Live.Add(path, new Session {
-                    Root = path, Id = row[1], Name = label.Length > 0 ? label : Path.GetFileName(path),
+                    Root = path, Id = id, Name = label.Length > 0 ? label : workspace ? Path.GetFileName(path) : id,
                     Updated = timestamp, Automation = row[4] == "automation", Source = loc.Codex,
-                    State = row[5] == "0" ? "active" : "archived", Identity = FolderIdentity.Read(path) ?? ""
+                    CreatedDay = !workspace && birth > 0 && birth <= 253402300799L
+                        ? DateTimeOffset.FromUnixTimeSeconds(birth).LocalDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : null,
+                    State = row[5] == "0" ? "active" : "archived",
+                    Identity = workspace ? FolderIdentity.Read(path) ?? "" : null
                 });
             }
             Reliable = cols.Contains("archived") && ids.Any(Paths.IsId);
@@ -106,44 +149,20 @@ namespace SessionTree
             if (!map.ContainsKey(path)) map[path] = new HashSet<string>(Paths.Compare);
             map[path].Add(id);
         }
-        static bool HintKey(string key, string name)
+        void AddHints(Locations loc, SessionHints hints)
         {
-            return key == name || key.StartsWith("electron-owner-value:" + name + ":", StringComparison.Ordinal);
-        }
-
-        void AddHints(Locations loc, Dictionary<string, object> state)
-        {
-            var roots = new Dictionary<string, HashSet<string>>(Paths.Compare);
-            var outputs = new Dictionary<string, HashSet<string>>(Paths.Compare);
-            var baseIds = new HashSet<string>(Paths.Compare);
-            foreach (var pair in state)
+            var owners = new Dictionary<string, HashSet<string>>(Paths.Compare);
+            foreach (var pair in hints.Roots.Concat(hints.Outputs))
+            foreach (string path in pair.Value.Where(loc.Workspace))
+                Record(owners, path, pair.Key);
+            foreach (var pair in owners)
             {
-                bool root = HintKey(pair.Key, "thread-workspace-root-hints");
-                if (!root && !HintKey(pair.Key, "thread-projectless-output-directories")) continue;
-                var records = pair.Value as Dictionary<string, object>;
-                if (records == null) continue;
-                foreach (var item in records)
-                {
-                    if (!Paths.IsId(item.Key)) continue;
-                    string path = Paths.Normalize(item.Value as string);
-                    if (path == null) continue;
-                    if (root && Paths.Compare.Equals(path, loc.Base)) baseIds.Add(item.Key);
-                    if (root && loc.Workspace(path)) Record(roots, path, item.Key);
-                    if (!root && Paths.Compare.Equals(Path.GetFileName(path), "outputs") && loc.Workspace(Path.GetDirectoryName(path)))
-                        Record(outputs, Path.GetDirectoryName(path), item.Key);
-                }
-            }
-            foreach (var pair in outputs)
-                foreach (string id in pair.Value.Where(baseIds.Contains)) Record(roots, pair.Key, id);
-            foreach (var pair in roots)
-            {
-                var path = pair.Key;
-                if (pair.Value.Count != 1 || !outputs.ContainsKey(path) || !outputs[path].SetEquals(pair.Value))
+                string path = pair.Key, id = pair.Value.First();
+                if (pair.Value.Count != 1 || !Paths.Compare.Equals(hints.Paired(id), path))
                 {
                     uncertain.Add(path);
                     continue;
                 }
-                var id = pair.Value.First();
                 if (ids.Contains(id)) occupied.Add(path);
                 else evidence[path] = new Session { Root = path, Id = id, Name = Path.GetFileName(path), Source = loc.Codex };
             }

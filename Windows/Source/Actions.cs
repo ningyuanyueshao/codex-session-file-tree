@@ -37,6 +37,7 @@ namespace SessionTree
         }
         void Locate(Entry e)
         {
+            if (e.Root && e.Session.LinkOnly) { OpenSession(e.Session); return; }
             if (!File.Exists(e.Path) && !Directory.Exists(e.Path) && !e.Alias) { Missing(); return; }
             LocatePath(e.Path);
         }
@@ -73,9 +74,17 @@ namespace SessionTree
             catch (Exception) { Notify("未找到支持会话链接的应用。可复制会话标题，在 Codex 中搜索。"); }
         }
 
+        string ActiveBase()
+        {
+            string root = Item == null ? null : Locations.BaseOf(Item.Session.Root);
+            if (root != null && Directory.Exists(root)) return root;
+            if (Directory.Exists(loc.Base) || index.Locations == null) return loc.Base;
+            return index.Locations.Bases.FirstOrDefault(Directory.Exists) ?? loc.Base;
+        }
         void OpenBase()
         {
-            if (Directory.Exists(loc.Base)) Try(() => ShellOpen(loc.Base));
+            string root = ActiveBase();
+            if (Directory.Exists(root)) Try(() => ShellOpen(root));
             else ChooseBase();
         }
         static string FolderPicker(string title, string initial)
@@ -178,7 +187,7 @@ namespace SessionTree
         void Settings(FrameworkElement anchor)
         {
             var menu = new ContextMenu();
-            Setting(menu, "显示空会话和空文件夹", prefs.ShowEmpty, () => prefs.ShowEmpty = !prefs.ShowEmpty, false);
+            Setting(menu, "显示空文件夹和未匹配的空目录", prefs.ShowEmpty, () => prefs.ShowEmpty = !prefs.ShowEmpty, false);
             Setting(menu, "显示自动任务", !prefs.SkipAutomation, () => prefs.SkipAutomation = !prefs.SkipAutomation, false);
             Setting(menu, "显示隐藏文件", prefs.Hidden, () => prefs.Hidden = !prefs.Hidden, true);
             Setting(menu, "扫描全部依赖（较慢）", prefs.Deep, () => prefs.Deep = !prefs.Deep, true);
@@ -192,7 +201,7 @@ namespace SessionTree
             }
             if (prefs.Ignored.Count > 0) AddItem(menu, "恢复已忽略的自动关联", () => { prefs.Ignored.Clear(); Save(); Refresh(false, true); });
             menu.Items.Add(new Separator());
-            AddItem(menu, "选择 Codex 目录…", ChooseBase).ToolTip = loc.Base;
+            AddItem(menu, "添加或更换补充目录…", ChooseBase).ToolTip = loc.Base;
             if (prefs.SelectedRoot != null) AddItem(menu, "恢复自动识别目录", () => ChangeBase(null));
             Pop(menu, anchor, false);
         }
@@ -205,7 +214,7 @@ namespace SessionTree
                 if (!e.Folder && !e.Alias) AddItem(menu, "快速查看", () => Preview(e), "空格");
                 AddItem(menu, "在资源管理器中显示", () => Locate(e), "Ctrl+Enter");
             }
-            AddItem(menu, "复制完整路径", () => Copy(e.Path), "Ctrl+Shift+C");
+            AddItem(menu, e.Root && e.Session.LinkOnly ? "复制会话链接" : "复制完整路径", () => Copy(e.Path), "Ctrl+Shift+C");
             AddItem(menu, "复制名称", () => Copy(e.Name, "已复制名称"));
             menu.Items.Add(new Separator());
             AddItem(menu, prefs.Stars.Contains(e.Id, Paths.Compare) ? "取消收藏" : "加入收藏", () => Favorite(e), "Ctrl+D");
@@ -226,7 +235,7 @@ namespace SessionTree
 
         void About()
         {
-            MessageBox.Show(window, "从以下目录读取本地会话和索引\n" + loc.Base + "\n" + loc.Codex +
+            MessageBox.Show(window, "从以下目录读取本地会话和索引\n" + String.Join("\n", (index.Locations ?? loc).Bases) + "\n" + loc.Codex +
                 "\n\n收藏和关联仅保存路径。生成图片与可视化按会话 ID 匹配。外部写入根据已完成的工具记录推断，不执行历史命令。" +
                 "\n\n依赖和大目录按需加载，搜索和数量只包含已加载的文件。已删除状态依赖本机索引和历史记录，清理前请仔细核对路径。" +
                 "\n\nCtrl+F 搜索　 Ctrl+R 刷新　 空格预览\nCtrl+D 收藏　 Ctrl+I 详情　 Ctrl+O 关联\nCtrl+Shift+C 复制路径　 Ctrl+Enter 定位",

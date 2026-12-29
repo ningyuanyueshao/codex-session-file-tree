@@ -75,7 +75,7 @@ namespace SessionTree
                 confirmed = true;
                 var handle = new WindowInteropHelper(window).Handle;
                 Try(() => {
-                    Cleanup.Execute(loc, e.Session, chosen, path => RecycleBin.Move(path, handle));
+                    Cleanup.Execute(index.Locations.Snapshot(), e.Session, chosen, path => RecycleBin.Move(path, handle));
                     Notify("已将 " + chosen.Count + " 个目录移到回收站");
                 });
             }

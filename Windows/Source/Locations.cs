@@ -77,11 +77,13 @@ namespace SessionTree
     sealed class Locations
     {
         public readonly string Home, Base, Codex;
+        public readonly HashSet<string> Bases = new HashSet<string>(Paths.Compare);
         public Locations(string home, string root, string codex)
         {
             Home = home;
             Base = root;
             Codex = codex;
+            Bases.Add(root);
         }
 
         public static Locations Current(string chosen)
@@ -89,64 +91,67 @@ namespace SessionTree
             var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             var codex = Paths.Normalize(Environment.GetEnvironmentVariable("CODEX_HOME")) ?? Path.Combine(home, ".codex");
             var root = Paths.Normalize(chosen) ?? Paths.Normalize(Environment.GetEnvironmentVariable("CODEX_SESSION_ROOT"));
-            if (root == null)
-            {
-                string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-                var fallback = Path.Combine(home, "Documents", "Codex");
-                root = String.IsNullOrEmpty(docs) ? fallback : Path.Combine(docs, "Codex");
-                if (!Directory.Exists(root) && Directory.Exists(fallback)) root = fallback;
-                root = Detect(codex) ?? root;
-            }
-            return new Locations(home, root, codex);
+            string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            var fallback = Path.Combine(home, "Documents", "Codex");
+            var standard = String.IsNullOrEmpty(docs) ? fallback : Path.Combine(docs, "Codex");
+            var loc = new Locations(home, root ?? (Directory.Exists(standard) ? standard : fallback), codex);
+            if (Directory.Exists(standard)) loc.Bases.Add(standard);
+            if (Directory.Exists(fallback)) loc.Bases.Add(fallback);
+            return loc;
         }
 
-        // Limit discovery to the parent of an indexed Codex\date\session path.
-        // Never recursively search a drive, the user profile or a project for sessions.
-        internal static string Detect(string codex)
+        // Each scan discovers a fresh set of roots. Never make it depend on the
+        // order of threads (including background guardian reviews).
+        public Locations Snapshot()
         {
-            try
-            {
-                using (var db = new Database(Paths.Databases(codex, "state").First()))
-                {
-                    foreach (var row in db.Read("SELECT cwd FROM threads ORDER BY updated_at DESC"))
-                    {
-                        var path = Paths.Normalize(row[0]);
-                        if (path == null || path.Length <= 3) continue;
-                        string day = Path.GetDirectoryName(path);
-                        if (!Paths.Day.IsMatch(Path.GetFileName(day))) continue;
-                        string root = Path.GetDirectoryName(day);
-                        if (Paths.Compare.Equals(Path.GetFileName(root), "Codex") && Paths.PlainDirectory(root))
-                            return root;
-                    }
-                }
-            }
-            catch (Exception) { /* Missing or locked database: use Documents. */ }
-            return null;
+            var copy = new Locations(Home, Base, Codex);
+            copy.Bases.UnionWith(Bases);
+            return copy;
         }
 
-        public bool Workspace(string path)
+        internal static string BaseOf(string path)
         {
-            if (path == null || path.Length <= 3 || Paths.Normalize(path) != path || Path.GetFileName(path).StartsWith(".")) return false;
+            if (path == null || path.Length <= 3 || Paths.Normalize(path) != path || Path.GetFileName(path).StartsWith(".")) return null;
             var day = Path.GetDirectoryName(path);
-            return Paths.Day.IsMatch(Path.GetFileName(day)) && Paths.Compare.Equals(Path.GetDirectoryName(day), Base);
+            if (!Paths.Day.IsMatch(Path.GetFileName(day))) return null;
+            var root = Path.GetDirectoryName(day);
+            return root != null && root.Length > 3 ? root : null;
+        }
+        public bool Discover(string path, bool confirmed = false)
+        {
+            string root = BaseOf(path);
+            if (root == null) return false;
+            if (Bases.Contains(root)) return true;
+            if (!confirmed && !Paths.Compare.Equals(Path.GetFileName(root), "Codex")) return false;
+            if (Paths.Overlap(root, Codex) || Paths.Within(Home, root)) return false;
+            Bases.Add(root);
+            return true;
+        }
+        public bool Workspace(string path) { return Bases.Contains(BaseOf(path)); }
+        public IEnumerable<KeyValuePair<string, string>> Attachments(Session s)
+        {
+            if (!Paths.IsId(s.Id) || (!s.LinkOnly && !Workspace(s.Root))) yield break;
+            yield return new KeyValuePair<string, string>(Path.Combine(Codex, "generated_images", s.Id), "image");
+            if (Paths.Day.IsMatch(s.Day))
+                yield return new KeyValuePair<string, string>(Path.Combine(Codex, "visualizations", s.Day.Replace('-', '\\'), s.Id), "visualization");
         }
         public IEnumerable<KeyValuePair<string, string>> Managed(Session s)
         {
             if (!Workspace(s.Root) || !Paths.IsId(s.Id)) yield break;
             yield return new KeyValuePair<string, string>(s.Root, "session");
-            yield return new KeyValuePair<string, string>(Path.Combine(Codex, "generated_images", s.Id), "image");
-            yield return new KeyValuePair<string, string>(Path.Combine(Codex, "visualizations", s.Day.Replace('-', '\\'), s.Id), "visualization");
+            foreach (var item in Attachments(s)) yield return item;
         }
     }
 
     sealed class Session
     {
-        public string Root, Id, Name, Identity, Source;
+        public string Root, Id, Name, Identity, Source, CreatedDay;
         public bool Automation;
         public string State = "active";
         public long Updated;
-        [ScriptIgnore] public string Day { get { return Path.GetFileName(Path.GetDirectoryName(Root)); } }
-        [ScriptIgnore] public string Folder { get { return Path.GetFileName(Root); } }
+        [ScriptIgnore] public bool LinkOnly { get { return Root == "codex://threads/" + Id; } }
+        [ScriptIgnore] public string Day { get { return LinkOnly ? CreatedDay ?? "" : Path.GetFileName(Path.GetDirectoryName(Root)); } }
+        [ScriptIgnore] public string Folder { get { return LinkOnly ? Id : Path.GetFileName(Root); } }
         [ScriptIgnore] public bool Deleted { get { return State == "deleted"; } }
         [ScriptIgnore] public bool CanOpen { get { return Id != null && (State == "active" || State == "archived"); } }
         public Session Copy() { return (Session)MemberwiseClone(); }
@@ -179,6 +184,7 @@ namespace SessionTree
             bool changed = false;
             foreach (var s in catalog.Live.Values)
             {
+                if (s.LinkOnly) continue; // Never persist a virtual row as a cleanup candidate.
                 var key = s.Source + Paths.Separator + s.Root;
                 Session old;
                 if (records.TryGetValue(key, out old) && old.Id == s.Id && old.Name == s.Name &&

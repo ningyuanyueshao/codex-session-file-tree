@@ -50,6 +50,7 @@ struct Entry: Hashable, Sendable, Identifiable {
 }
 struct Index: Sendable {
     var roots: [String] = []
+    var bases: [String] = []
     var sessions: [String:SessionInfo] = [:]
     var entries: [String:Entry] = [:]
     var children: [String:[String]] = [:]
@@ -89,7 +90,7 @@ struct ScanOptions: Equatable, Sendable {
 }
 final class Scanner {
     private let fm = FileManager.default
-    private let loc: Locations
+    private var loc: Locations
     private let options: ScanOptions
     private let remembered:[String:SessionInfo]
     private var result = Index()
@@ -112,11 +113,16 @@ final class Scanner {
         return r.isDirectory == true && r.isSymbolicLink != true
     }
     func scan() -> Index {
+        for session in remembered.values {
+            if let id = session.threadID, UUID(uuidString:id) != nil { loc.discover(session.workspace) }
+        }
         let meta = SessionReader.read(loc)
+        loc.extraBases = meta.extraBases
+        result.bases = loc.bases.map(\.path)
         result.hasDB = meta.available
         result.statusReliable = meta.reliable
         let known = meta.resolved(loc,remembered:remembered)
-        result.observed = meta.sessions
+        result.observed = meta.sessions.filter { !$0.value.linkOnly }
         if options.findExternal {
             let found = (history ?? HistoryCache()).read(loc,meta.sessions)
             external = found.paths
@@ -124,24 +130,29 @@ final class Scanner {
         }
         for (root,ignored) in options.ignored { for p in ignored { external[root]?[p] = nil } }
         for (root,items) in options.manual { for p in items { external[root,default:[:]][p] = .manual } }
-        do {
-            for day in try children(loc.base) where day.lastPathComponent.range(of:#"^\d{4}-\d{2}-\d{2}$"#,options:.regularExpression) != nil && isDirectory(day) {
+        var readable = false
+        for base in loc.bases where isDirectory(base) {
+            guard let days = try? children(base) else { result.inaccessible += 1; continue }
+            readable = true
+            for day in days where day.lastPathComponent.range(of:#"^\d{4}-\d{2}-\d{2}$"#,options:.regularExpression) != nil && isDirectory(day) {
                 guard let folders = try? children(day) else { result.inaccessible += 1; continue }
                 for url in folders where isDirectory(url) {
                     let path = url.path
+                    guard loc.isWorkspace(path), result.sessions[path] == nil else { continue }
                     let date = (try? url.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate) ?? .distantPast
                     let info = known[path] ?? SessionInfo(workspace:path,threadID:nil,name:url.lastPathComponent,updated:date,state:.unknown)
+                    guard visit(url,session:info,parent:nil,area:.session,depth:0) != nil else { continue }
                     result.sessions[path] = info
                     result.roots.append(path)
-                    _ = visit(url, session:info, parent:nil, area:.session, depth:0)
                 }
             }
-        } catch { result.error = "无法访问 \(loc.base.path)\n\(error.localizedDescription)" }
+        }
+        if !readable { result.error = "无法访问会话目录\n"+result.bases.joined(separator:"\n") }
         // Codex may remove the workspace while generated images still exist.
         for (path,session) in known where result.sessions[path] == nil {
             var list = attachments(session)
             list.append(contentsOf:linkedFiles(session))
-            guard !list.isEmpty else { continue }
+            guard !list.isEmpty || session.canOpen else { continue }
             result.sessions[path] = session
             result.roots.append(path)
             var root = Entry(path:path,name:session.folder,root:path,parent:nil,area:.session,directory:true,date:session.updated)
@@ -169,7 +180,7 @@ final class Scanner {
     }
     private func attachments(_ session:SessionInfo) -> [Entry] {
         var list = [Entry]()
-        for (root,type) in loc.managedFolders(session).dropFirst() where isDirectory(root) {
+        for (root,type) in loc.attachments(session) where isDirectory(root) {
             if let node = visit(root,session:session,parent:session.workspace,area:type,depth:1) {
                 if result.children[node.path]?.isEmpty == true {
                     result.entries[node.path] = nil; result.children[node.path] = nil

@@ -20,8 +20,8 @@ struct WriteParser {
         return URL(fileURLWithPath:joined,isDirectory:false).standardizedFileURL.path
     }
     func outside(_ name: String) -> Bool {
-        guard name.hasPrefix("/"), name != loc.home.path, name != loc.base.path, name != loc.codex.path,
-              !name.hasPrefix(loc.base.path+"/"), !name.hasPrefix(loc.codex.path+"/"),
+        guard name.hasPrefix("/"), name != loc.home.path, name != loc.codex.path,
+              !loc.bases.contains(where:{ name == $0.path || name.hasPrefix($0.path+"/") }), !name.hasPrefix(loc.codex.path+"/"),
               !name.hasPrefix(loc.home.path+"/.ssh/"),!name.hasPrefix(loc.home.path+"/.aws/"),
               !name.hasPrefix(loc.home.path+"/Library/Keychains/") else { return false }
         return [loc.home.path+"/","/tmp/","/private/tmp/","/var/folders/","/private/var/folders/","/Volumes/","/Users/Shared/","/opt/","/Applications/"].contains(where:name.hasPrefix)

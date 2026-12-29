@@ -73,7 +73,7 @@ struct MainWindow: View {
     var settings: some View {
         Menu {
             Section("浏览") {
-                Toggle("显示空会话和空文件夹",isOn:Binding(get:{model.filter.showEmpty},set:{_ in model.changeEmpty()}))
+                Toggle("显示空文件夹和未匹配的空目录",isOn:Binding(get:{model.filter.showEmpty},set:{_ in model.changeEmpty()}))
                 Toggle("显示自动任务",isOn:Binding(get:{model.filter.showAutomation},set:{_ in model.changeAuto()}))
                 Toggle("显示隐藏文件",isOn:Binding(get:{model.options.includeHidden},set:{_ in model.changeHidden()}))
                 Toggle("扫描全部依赖（较慢）",isOn:Binding(get:{model.options.includeAll},set:{_ in model.changeDeep()}))

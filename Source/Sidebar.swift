@@ -4,6 +4,14 @@ struct Sidebar: View {
     @ObservedObject var model: Library
     @State private var hovered: Scope?
     @State private var info = false
+    private var activeBase: URL {
+        if let current = model.current, let root = Locations.baseOf(current.root),
+           FileManager.default.fileExists(atPath:root) { return URL(fileURLWithPath:root,isDirectory:true) }
+        if let path = model.index.bases.first(where:{ FileManager.default.fileExists(atPath:$0) }) {
+            return URL(fileURLWithPath:path,isDirectory:true)
+        }
+        return model.loc.base
+    }
     var body: some View {
         VStack(alignment:.leading,spacing:0) {
             HStack(spacing:10) {
@@ -27,14 +35,14 @@ struct Sidebar: View {
             }
             VStack(spacing:10) {
                 Divider()
-                Button { NSWorkspace.shared.open(model.loc.base) } label: {
+                Button { NSWorkspace.shared.open(activeBase) } label: {
                     HStack(spacing:9) {
                         Image(systemName:"folder").frame(width:15)
                         Text("打开 Codex 目录")
                         Spacer()
                         Image(systemName:"arrow.up.right").font(.system(size:10))
                     }.frame(height:22).contentShape(Rectangle())
-                }.buttonStyle(.plain).help(model.loc.base.path)
+                }.buttonStyle(.plain).help(activeBase.path)
                 HStack(spacing:7) {
                     if model.loading { ProgressView().controlSize(.mini).frame(width:10) }
                     else { Circle().fill(warning ? Color.orange : .tealInk).frame(width:7,height:7) }
@@ -60,7 +68,7 @@ struct Sidebar: View {
     var about: some View {
         VStack(alignment:.leading,spacing:12) {
             Text("文件来自哪里？").font(.headline)
-            Text("读取“文稿 / Codex”中按日期存放的会话目录，以及按会话 ID 匹配的生成图片和可视化文件。通过本机 Codex 索引读取标题。可从成功的文件变更和写入命令中识别外部路径，不解析聊天正文。")
+            Text("合并“文稿 / Codex”和本机索引中其他已核实的会话目录，以及按会话 ID 匹配的生成图片和可视化文件。通过本机 Codex 索引读取标题。可从成功的文件变更和写入命令中识别外部路径，不解析聊天正文。")
             Text("“已删除会话”依据本机索引与历史路径判断。归档会话保留。仅在你确认后移动勾选的专属目录。")
             Text("文件保留在原处。收藏只记住路径，原文件被移动或删除后，收藏无法替代备份。")
             Text("默认隐藏空目录、隐藏文件，依赖与大目录按需加载。点开目录或开启“扫描全部依赖”即可查看更多。搜索和数量只覆盖已加载的文件。")

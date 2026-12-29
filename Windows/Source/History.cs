@@ -24,7 +24,8 @@ namespace SessionTree
 
         public Dictionary<string, string> Read(Locations loc, Catalog meta, bool force)
         {
-            var key = loc.Codex + "|" + loc.Base + "|" + String.Join("|", meta.Live.Values.Select(s => s.Id + s.Root + s.Updated + s.Name));
+            var key = loc.Codex + "|" + String.Join("|", loc.Bases.OrderBy(p => p, Paths.Compare)) + "|" +
+                String.Join("|", meta.Live.Values.Select(s => s.Id + s.Root + s.Updated + s.Name));
             if (!force && stamp == key && expires > DateTime.UtcNow) return cached;
             var parser = new Writes(loc);
             var json = Preferences.Json();
@@ -38,23 +39,32 @@ namespace SessionTree
                     foreach (var s in meta.Live.Values)
                     foreach (var row in db.Read(Sql, s.Id))
                     {
-                        if (row[0] == "commandExecution")
+                        // One malformed command or JSON payload must not hide every
+                        // other thread's valid associations from this database.
+                        try
                         {
-                            foreach (string path in parser.Destinations(row[1], Paths.Normalize(row[2]) ?? s.Root))
+                            if (row[0] == "commandExecution")
                             {
-                                var id = s.Root + Paths.Separator + path;
-                                if (!found.ContainsKey(id)) found[id] = "写入命令推断";
+                                foreach (string path in parser.Destinations(row[1], Paths.Normalize(row[2]) ?? s.Root))
+                                {
+                                    var id = s.Root + Paths.Separator + path;
+                                    if (!found.ContainsKey(id)) found[id] = "写入命令推断";
+                                }
+                            }
+                            else
+                            {
+                                var paths = row[0] == "fileChange" ? json.Deserialize<string[]>(row[4]) : new[] { row[3] };
+                                foreach (string raw in paths)
+                                {
+                                    string path = parser.Outside(raw, s.Root);
+                                    if (path != null) found[s.Root + Paths.Separator + path] = "文件变更记录";
+                                }
                             }
                         }
-                        else
-                        {
-                            var paths = row[0] == "fileChange" ? json.Deserialize<string[]>(row[4]) : new[] { row[3] };
-                            foreach (string raw in paths)
-                            {
-                                string path = parser.Outside(raw, s.Root);
-                                if (path != null) found[s.Root + Paths.Separator + path] = "文件变更记录";
-                            }
-                        }
+                        catch (ArgumentException) { continue; }
+                        catch (InvalidOperationException) { continue; }
+                        catch (System.Text.RegularExpressions.RegexMatchTimeoutException) { continue; }
+                        catch (System.IO.PathTooLongException) { continue; }
                     }
                     stamp = key;
                     expires = DateTime.UtcNow.AddMinutes(1);

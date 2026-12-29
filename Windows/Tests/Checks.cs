@@ -49,6 +49,29 @@ namespace SessionTree
             }
         }
 
+        static void CheckRoots(Index index, Preferences prefs, string home, string phase, string file)
+        {
+            var all = new Results(index, prefs, new Filter());
+            Check(index.Meta.Available && index.Meta.Reliable && index.Meta.Live.Count == 5 && all.Count == 5 &&
+                all.Counts["tree"] == 5 && index.Locations.Bases.Count == 3 && !index.Plans.Any(), "multiple roots");
+            var first = index.Items[Path.Combine(home, @"Documents\Codex\2026-06-25\same")];
+            var second = index.Items[Path.Combine(home, @"Archive\Codex\2026-06-25\same")];
+            var key = Path.Combine(second.Path, @"outputs\kept.txt");
+            string title = phase == "multi-initial" ? "同名" : phase == "multi-renamed" ? "首次改名" : "再次改名";
+            Check(second.Title == title && first.Title == "同名" && first.Session.Id != second.Session.Id, "names by UUID");
+            Check(index.Items[key].Session.Id == second.Session.Id && index.Items[key].Session.Name == title, "same file after rename");
+            var matches = new Results(index, prefs, new Filter { Search = title + " kept.txt" });
+            Check(matches.Count == 1 && matches.Rows.Last().Item.Id == key, "search new title and file");
+            Check(all.Rows.Single(r => r.Title == "空会话").Item.Count == 0, "empty on first launch");
+            Check(index.Items.Values.Single(e => e.Name == "proof.png").Session.LinkOnly &&
+                index.Items.Values.Any(e => e.Name == "paired.md") &&
+                !index.Items.Values.Any(e => e.Name == "excluded.txt"), "only safe projectless attachments");
+            if (phase == "multi-initial") prefs.Stars.Add(key);
+            else Check(prefs.Stars.Contains(key, Paths.Compare) && prefs.Known.Any(s => s.Id == second.Session.Id), "persisted identity");
+            prefs.Remember(index.Meta);
+            prefs.Save(file);
+        }
+
         static void Test(string home, string phase, string screens)
         {
             Check(home == Path.GetFullPath(@"Build\fixture") &&
@@ -59,6 +82,7 @@ namespace SessionTree
             var file = Path.Combine(home, "preferences.json");
             var prefs = Preferences.Load(file);
             var index = new Scanner(loc, prefs).Scan(new History());
+            if (phase.StartsWith("multi-")) { CheckRoots(index, prefs, home, phase, file); return; }
             if (phase == "remember") { Check(prefs.Remember(index.Meta), "initial history"); prefs.Save(file); return; }
             if (phase == "sample") { Interface(loc, prefs, index, screens, phase); return; }
             if (phase == "offline") { Check(!index.Meta.Available && !index.Plans.Any(), "locked or damaged"); return; }
@@ -113,7 +137,7 @@ namespace SessionTree
             Check(index.Roots.Count == 13 && index.Meta.Reliable && index.HasHistory, "13 sessions, history");
             Shared(index);
             Check(index.SameContent(new Scanner(loc, prefs).Scan(new History())), "stable refresh");
-            Check(Paths.Compare.Equals(Locations.Detect(loc.Codex), loc.Base), "non-default root");
+            Check(index.Locations.Bases.SetEquals(new[] {loc.Base}), "deduplicated root");
             Check(session.Name == "整理访谈记录与自动化脚本" && !String.IsNullOrEmpty(session.Identity), "title + identity");
             Check(!index.Items.ContainsKey(work + @"\.hidden.py") && index.Items[work + @"\cache"].Lazy, "hidden and lazy");
             Check(index.Items[work + @"\alias"].Alias && !index.Items[work + @"\alias"].Folder, "junction");
@@ -122,9 +146,9 @@ namespace SessionTree
             Check(links.Length == 2 && links.Any(e => e.Missing && e.Origin == "文件变更记录")
                 && links.Any(e => !e.Missing && e.Origin == "写入命令推断"), "only successful writes");
             var filter = new Filter();
-            Check(new Results(index, prefs, filter).Count == 12, "empty hidden");
+            Check(new Results(index, prefs, filter).Count == 13, "known sessions remain visible when empty");
             prefs.SkipAutomation = true;
-            Check(new Results(index, prefs, filter).Count == 11, "automation hidden");
+            Check(new Results(index, prefs, filter).Count == 12, "automation hidden");
             prefs.ShowEmpty = true;
             Check(new Results(index, prefs, filter).Count == 12, "empty visible");
             filter.Search = "整理 访谈纪要.md";

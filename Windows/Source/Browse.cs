@@ -90,7 +90,7 @@ namespace SessionTree
         void Append(Entry e, int level, Preferences prefs, Filter view, HashSet<string> hits, HashSet<string> stars)
         {
             if (view.Searching ? !hits.Contains(e.Id) : !e.Visible(prefs.ShowEmpty)) return;
-            bool expandable = e.Folder && (e.Lazy || (view.Searching ? e.Children.Any(c => hits.Contains(c.Id)) : e.Children.Count > 0));
+            bool expandable = e.Folder && (e.Lazy || (view.Searching ? e.Children.Any(c => hits.Contains(c.Id)) : e.Children.Any(c => c.Visible(prefs.ShowEmpty))));
             bool open = expandable && (view.Searching ? !view.Collapsed.Contains(e.Id) : view.Expanded.Contains(e.Id));
             Rows.Add(new Row(e, level, open, expandable, stars.Contains(e.Id)));
             if (e.Root) Count++;

@@ -17,9 +17,9 @@ func test() {
     print("external",writes.map { ($0.name,$0.missing,$0.origin!.rawValue) })
     precondition(writes.count == 2 && writes.contains{ $0.missing && $0.origin == .changed } && writes.contains{ !$0.missing && $0.origin == .inferred })
     var f = Filter()
-    precondition(f.browse(index).1 == 12)
+    precondition(f.browse(index).1 == 13)
     f.showAutomation = false
-    precondition(f.browse(index).1 == 11)
+    precondition(f.browse(index).1 == 12)
     f.showEmpty = true
     precondition(f.browse(index).1 == 12)
     f.text = "整理 访谈纪要.md"
