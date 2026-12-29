@@ -1,4 +1,4 @@
-# 会话文件树 1.2 · Windows
+# 会话文件树 1.2.1 · Windows
 
 解压后双击 **会话文件树.exe**，应用会在本机按 Codex 会话标题整理文件。面向 64 位 Windows 10 / 11，需要 .NET Framework 4.8 或更高版本和系统的 `winsqlite3.dll`。运行时无需 Python、开发工具或管理员权限。当前构建未做代码签名。
 

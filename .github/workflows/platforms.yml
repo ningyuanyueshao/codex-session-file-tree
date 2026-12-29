@@ -37,7 +37,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/tags/v1.2' && github.repository == 'ningyuanyueshao/codex-session-file-tree'
+    if: github.event_name == 'push' && github.ref == 'refs/tags/v1.2.1' && github.repository == 'ningyuanyueshao/codex-session-file-tree'
     needs: [macos, windows]
     runs-on: ubuntu-latest
     permissions:
@@ -52,23 +52,23 @@ jobs:
         working-directory: packages
         run: |
           set -euo pipefail
-          mac=Codex-Session-Tree-v1.2-macOS-universal.zip
-          win=Codex-Session-Tree-v1.2-Windows.zip
+          mac="Codex-Session-Tree-${GITHUB_REF_NAME}-macOS-universal.zip"
+          win="Codex-Session-Tree-${GITHUB_REF_NAME}-Windows.zip"
           unzip -tq "$mac"
           unzip -tq "$win"
           cat > notes.md <<'EOF'
-          按 Codex 非项目会话的标题找回脚本、图片和交付文件。v1.2 首次同时提供 macOS 和 Windows 正式版。
+          v1.2.1 修复了同一会话更换工作目录后难以找回旧文件的问题，并改进了 Windows 桌面版 Codex 的命令行程序查找。
+
+          ### 本版更新
+
+          - **macOS 和 Windows**　展开会话下的“其他工作目录”，即可查看已核实归属的旧文件。新旧目录一起参与搜索和磁盘统计，文件保持原位。标题相同、ID 不同的会话仍分开显示。
+          - **清理保护**　删除当前会话时，即使勾选“同时清理会话文件”，也会保留“其他工作目录”中的文件。
+          - **Windows**　自动识别桌面版安装在版本子目录里的 `codex.exe`。多个版本并存时优先选择正在运行的版本。若手动指定的路径已失效，请在设置中选择“恢复自动查找 Codex”。
 
           ### 下载与安装
 
           - **macOS 14 及以上**　下载 `macOS-universal.zip` 结尾的文件，解压后将「会话文件树.app」拖到“应用程序”。支持 Apple 芯片和 Intel。使用临时签名，未经 Apple 公证。
           - **Windows 10 / 11（64 位）**　下载 `Windows.zip` 结尾的文件，解压后双击「会话文件树.exe」。需要 .NET Framework 4.8 或更高版本，程序未签名。
-
-          ### 本版更新
-
-          - 从多个会话目录查找文件，按会话 ID 更新改名后的标题。
-          - 在侧栏单独浏览定时任务。查看每个会话的磁盘占用，直接定位最大的五个文件。
-          - 右键会话标题可以归档、恢复或永久删除。管理会话需要本机支持相应操作的 Codex 命令行程序。
 
           **永久删除会一并删除派生的子会话，无法撤销。** 本地文件默认保留。只有主动勾选清理并确认后，应用才会将核实过的目录移入废纸篓或回收站。
 
@@ -78,11 +78,11 @@ jobs:
           EOF
           sha256sum "$mac" "$win" >> notes.md
           echo '```' >> notes.md
-      - name: Publish v1.2 with both tested packages
+      - name: Publish both tested packages
         working-directory: packages
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v1.2 --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
-            --title '会话文件树 v1.2 · macOS 与 Windows' --notes-file notes.md \
-            Codex-Session-Tree-v1.2-macOS-universal.zip Codex-Session-Tree-v1.2-Windows.zip
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
+            --title "会话文件树 $GITHUB_REF_NAME · macOS 与 Windows" --notes-file notes.md \
+            "Codex-Session-Tree-${GITHUB_REF_NAME}-macOS-universal.zip" "Codex-Session-Tree-${GITHUB_REF_NAME}-Windows.zip"

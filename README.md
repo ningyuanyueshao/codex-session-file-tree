@@ -2,23 +2,27 @@
 
 按 Codex 非项目会话的标题找回脚本、图片和交付文件。展开一次对话，就能看到它的 `work`、`outputs` 和关联文件，直接预览或定位磁盘原件。
 
-## 下载 v1.2
+## 下载 v1.2.1
 
 | 系统 | 应用下载 | 运行要求 |
 | --- | --- | --- |
-| macOS | [下载 Mac 通用版 ZIP](https://github.com/ningyuanyueshao/codex-session-file-tree/releases/download/v1.2/Codex-Session-Tree-v1.2-macOS-universal.zip) | macOS 14 或更高版本，支持 Apple 芯片和 Intel |
-| Windows | [下载 Windows 版 ZIP](https://github.com/ningyuanyueshao/codex-session-file-tree/releases/download/v1.2/Codex-Session-Tree-v1.2-Windows.zip) | 64 位 Windows 10 / 11，.NET Framework 4.8 或更高版本 |
+| macOS | [下载 Mac 通用版 ZIP](https://github.com/ningyuanyueshao/codex-session-file-tree/releases/download/v1.2.1/Codex-Session-Tree-v1.2.1-macOS-universal.zip) | macOS 14 或更高版本，支持 Apple 芯片和 Intel |
+| Windows | [下载 Windows 版 ZIP](https://github.com/ningyuanyueshao/codex-session-file-tree/releases/download/v1.2.1/Codex-Session-Tree-v1.2.1-Windows.zip) | 64 位 Windows 10 / 11，.NET Framework 4.8 或更高版本 |
 
-[发布说明与 SHA-256 校验值](https://github.com/ningyuanyueshao/codex-session-file-tree/releases/tag/v1.2) · [Mac 使用说明](使用说明.md) · [Windows 使用说明](Windows/README.md) · [下载 v1.2 源码](https://github.com/ningyuanyueshao/codex-session-file-tree/archive/refs/tags/v1.2.zip)
+[发布说明与 SHA-256 校验值](https://github.com/ningyuanyueshao/codex-session-file-tree/releases/tag/v1.2.1) · [Mac 使用说明](使用说明.md) · [Windows 使用说明](Windows/README.md) · [下载 v1.2.1 源码](https://github.com/ningyuanyueshao/codex-session-file-tree/archive/refs/tags/v1.2.1.zip)
 
 - **Mac**　解压后将「会话文件树.app」拖到“应用程序”并打开。若系统询问“文稿”访问权限，允许后即可浏览对应目录。
 - **Windows**　解压 ZIP，双击「会话文件树.exe」。无需安装 Python 或开发工具。
 
 Mac 应用使用临时签名，未经 Apple 公证。Windows 应用未签名。系统可能提示无法验证开发者。请核对下载来源和校验值，或从源码构建。另见 [Apple 的应用安全说明](https://support.apple.com/zh-cn/102445)。
 
-## v1.2 新功能
+## v1.2.1 更新
 
-这是首次同时提供 macOS 和 Windows 应用的正式版。两个平台都支持以下操作。
+- **找回同一会话的旧文件**　如果 Codex 在后续对话中更换了工作目录，展开会话下的“其他工作目录”即可查看已核实归属的旧文件。新旧目录一起参与搜索和磁盘统计，原件保持原位。标题相同、ID 不同的会话仍然分开显示。
+- **保护旧目录**　删除会话时，即使勾选“同时清理会话文件”，也会保留“其他工作目录”中的文件。被项目占用或已被替换的目录不会自动并入会话。
+- **修复 Windows 命令行程序查找**　支持识别 Codex 桌面版安装在版本子目录中的 `codex.exe`。多个版本并存时优先选择正在运行的版本。若之前手动指定的路径已失效，可在设置中选择“恢复自动查找 Codex”。
+
+## 主要功能
 
 - **跨目录查找**　合并本机索引中已核实的多个会话目录，按会话 ID 关联标题。同名会话可以分别展开，改名后仍能找到原件。
 - **定时任务**　在左侧单独查看自动生成的会话。关闭“其他分类也显示定时任务”，就能将普通会话和定时任务分开浏览。

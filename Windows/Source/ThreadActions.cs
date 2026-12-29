@@ -198,7 +198,7 @@ namespace SessionTree
                 {
                     process.BeginErrorReadLine();
                     var rpc = new Rpc(process);
-                    var version = typeof(CodexCLI).Assembly.GetName().Version.ToString(2);
+                    var version = typeof(CodexCLI).Assembly.GetName().Version.ToString(3);
                     var hello = rpc.Call(1, "initialize", new { clientInfo = new { name = "session_tree", version = version } });
                     if (!Paths.Compare.Equals(Paths.Normalize(Field(hello, "codexHome") as string), loc.Codex))
                         throw new IOException(Unsupported);
