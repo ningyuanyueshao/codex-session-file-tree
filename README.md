@@ -1,4 +1,4 @@
-# 会话文件树 · Codex Session Tree
+# 会话文件树 · Codex Session File Tree
 
 在 Mac 上按 Codex 会话标题查找脚本、图片和交付文件。记得是哪次聊天、却忘了文件名时，展开会话就能看到原来的目录结构。
 
@@ -8,11 +8,11 @@
 
 ## 下载与使用
 
-1. 在仓库的 **Releases** 里下载 `Codex-Session-Tree-v1.1-macOS-universal.zip`，解压后得到 **会话文件树.app**。
+1. 从 [GitHub Releases](https://github.com/ningyuanyueshao/codex-session-file-tree/releases/tag/v1.1) 下载 [macOS 通用版 ZIP](https://github.com/ningyuanyueshao/codex-session-file-tree/releases/download/v1.1/Codex-Session-Tree-v1.1-macOS-universal.zip)，解压后得到 **会话文件树.app**。
 2. 将应用拖到“应用程序”文件夹。如果系统询问“文稿”访问权限，允许后即可读取会话目录。
 3. 按 **⌘F** 搜索会话标题、日期、文件名或路径片段。选中结果后，按 **空格** 预览，按 **⌘↩** 在 Finder 中显示，按 **⌘⇧C** 复制完整路径。
 
-应用需要 **macOS 14 或更高版本**。发布包包含 Apple 芯片和 Intel 两种架构，在 Apple 芯片 Mac 上做过本机测试。Intel 版本经过编译与签名校验，未在 Intel 硬件上运行。源码依赖 SwiftUI、AppKit、Quick Look 和 macOS 文件系统接口，Windows 与 Linux 需要另行移植。
+应用需要 **macOS 14 或更高版本**。发布包包含 Apple 芯片和 Intel 两种架构，在 Apple 芯片 Mac 上做过本机测试。Intel 架构的回归测试通过 Rosetta 运行，未在 Intel 硬件上实测。源码依赖 SwiftUI、AppKit、Quick Look 和 macOS 文件系统接口，Windows 与 Linux 需要另行移植。
 
 **签名说明**　发布包使用本地临时签名，未通过 Apple 开发者 ID 签名和公证。从互联网下载后，macOS 可能阻止打开。可以先审阅源码，再按照下方的步骤自行构建。详见 [Apple 关于在 Mac 上安全打开应用的说明](https://support.apple.com/zh-cn/102445)。
 
