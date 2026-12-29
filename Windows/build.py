@@ -65,6 +65,21 @@ def rules():
     (BUILD / 'Rules.g.cs').write_text('\n'.join(code), encoding='utf-8-sig')
 
 
+def run_checked(command, cwd):
+    if os.getenv('GITHUB_ACTIONS') != 'true':
+        return subprocess.run(command, check=True, cwd=cwd)
+    # Surface the actual compiler or isolated test error in the check summary.
+    result = subprocess.run(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    lines = result.stdout.decode('utf-8', errors='replace').splitlines()
+    for line in lines:
+        print(line)
+    if result.returncode:
+        errors = [s for s in lines if re.search(r'error CS\d+|Exception:|Error:|FAILED:', s)]
+        for detail in (errors or lines[-1:])[:4]:
+            print('::error::' + detail[:500].replace('%', '%25'))
+        result.check_returncode()
+
+
 def compile_cs(target, files, *options, console=False):
     fx = Path(os.environ['WINDIR']) / 'Microsoft.NET' / 'Framework64' / 'v4.0.30319'
     args = [str(fx / 'csc.exe'), '/nologo', '/codepage:65001', '/utf8output', '/optimize+', '/warnaserror+',
@@ -72,7 +87,7 @@ def compile_cs(target, files, *options, console=False):
     args.extend('/reference:' + str(fx / 'WPF' / (name + '.dll'))
                 for name in ('WindowsBase', 'PresentationCore', 'PresentationFramework'))
     args.extend(['/r:System.Xaml.dll', '/r:System.Web.Extensions.dll', '/r:System.Windows.Forms.dll'])
-    subprocess.run(args + list(options) + list(map(str, files)), check=True, cwd=HERE)
+    run_checked(args + list(options) + list(map(str, files)), cwd=HERE)
 
 
 def build(test=False):
@@ -92,7 +107,7 @@ def build(test=False):
         compile_cs(checks, files + sorted((HERE / 'Tests').glob('*.cs')),
                    *options, '/main:SessionTree.Checks', '/define:TEST',
                    '/resource:../Compatibility/browse.json,browse.json', console=True)
-        subprocess.run([os.sys.executable, '-X', 'utf8', str(HERE / 'Tests' / 'run.py'), str(checks)], check=True, cwd=ROOT)
+        run_checked([os.sys.executable, '-X', 'utf8', str(HERE / 'Tests' / 'run.py'), str(checks)], cwd=ROOT)
 
 
 if __name__ == '__main__':
